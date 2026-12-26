@@ -34,7 +34,10 @@ android {
 
     signingConfigs {
         create("release") {
-            storeFile = rootProject.file("promagh-nmax-upload.jks")
+            val keystorePath = System.getenv("KEYSTORE_FILE")
+                ?.takeIf { it.isNotBlank() }
+                ?: "keystore/promagh-release.jks"
+            storeFile = rootProject.file(keystorePath)
             storePassword = System.getenv("KEYSTORE_PASSWORD")
             keyAlias = System.getenv("KEY_ALIAS")
             keyPassword = System.getenv("KEY_PASSWORD")
