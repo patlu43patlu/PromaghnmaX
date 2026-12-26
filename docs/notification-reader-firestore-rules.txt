@@ -1,0 +1,77 @@
+// Insert inside match /pairingCodes/{code}, before its allow delete rule.
+match /notifications/{notificationId} {
+  function pairedChild() {
+    return exists(codePath(code))
+      && isChild()
+      && get(codePath(code)).data.status == 'connected'
+      && get(codePath(code)).data.childUid == request.auth.uid;
+  }
+
+  function pairedParentCanRead() {
+    return exists(codePath(code))
+      && isParent()
+      && get(codePath(code)).data.status == 'connected'
+      && get(codePath(code)).data.parentUid == request.auth.uid;
+  }
+
+  function validNotificationPayload() {
+    return request.resource.data.keys().hasAll([
+      'packageName','appName','title','body','postedAt','createdAt','read','source'
+    ])
+    && request.resource.data.keys().hasOnly([
+      'packageName','appName','title','body','postedAt','createdAt','read','source'
+    ])
+    && request.resource.data.packageName is string
+    && request.resource.data.packageName.size() > 0
+    && request.resource.data.packageName.size() <= 180
+    && request.resource.data.appName is string
+    && request.resource.data.appName.size() <= 100
+    && request.resource.data.title is string
+    && request.resource.data.title.size() <= 180
+    && request.resource.data.body is string
+    && request.resource.data.body.size() <= 1000
+    && request.resource.data.postedAt is int
+    && request.resource.data.createdAt == request.time
+    && request.resource.data.read == false
+    && request.resource.data.source == 'nmax_notification_listener';
+  }
+
+  allow create: if pairedChild() && validNotificationPayload();
+
+  allow get, list: if pairedParentCanRead();
+
+  // NotificationListenerService can post an updated version of the same key.
+  allow update: if (pairedChild() && resource.data.read == false && validNotificationPayload())
+    || (pairedParentCanRead()
+      && resource.data.read == false
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+      && request.resource.data.read == true);
+
+  allow delete: if pairedParentCanRead();
+}
+
+match /notificationAppSettings/{packageName} {
+  function pairedChildCanReadSettings() {
+    return exists(codePath(code))
+      && isChild()
+      && get(codePath(code)).data.status == 'connected'
+      && get(codePath(code)).data.childUid == request.auth.uid;
+  }
+
+  function pairedParentCanManageSettings() {
+    return exists(codePath(code))
+      && isParent()
+      && get(codePath(code)).data.status == 'connected'
+      && get(codePath(code)).data.parentUid == request.auth.uid;
+  }
+
+  allow get, list: if pairedChildCanReadSettings() || pairedParentCanManageSettings();
+  allow create, update: if pairedParentCanManageSettings()
+    && request.resource.data.keys().hasOnly(['enabled', 'updatedAt'])
+    && request.resource.data.keys().hasAll(['enabled', 'updatedAt'])
+    && request.resource.data.enabled is bool
+    && request.resource.data.updatedAt == request.time
+    && packageName.size() > 0
+    && packageName.size() <= 180;
+  allow delete: if pairedParentCanManageSettings();
+}

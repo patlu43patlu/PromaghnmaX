@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "125242157941",
+    "project_id": "promagh",
+    "storage_bucket": "promagh.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:125242157941:android:354dd6797e5a947aebc13c",
+        "android_client_info": {
+          "package_name": "com.Promagh"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "125242157941-907gpo0b1nkc9hn37e31rpqskniff0n1.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.Promagh",
+            "certificate_hash": "aff201ea3d2c9a493975581b287b69fcdd14f185"
+          }
+        },
+        {
+          "client_id": "125242157941-3slt0t8d8u4k386q893olkdj37mt2sas.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAaZ16qadnvC26e9tmi6G_mqnu-gP-aH-o"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "125242157941-3slt0t8d8u4k386q893olkdj37mt2sas.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="remote_touch_accessibility_description">Mengizinkan nmaX menjalankan ketukan dan usapan yang dikirim oleh Promagh selama pencerminan layar aktif, serta menutup aplikasi yang diblokir orang tua.</string>
+</resources>

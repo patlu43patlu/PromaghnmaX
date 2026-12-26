@@ -1,0 +1,99 @@
+name: Android Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      VERSION_CODE: ${{ github.run_number }}
+    steps:
+      - name: Checkout selected branch commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Record build source
+        run: |
+          echo "## Android build source" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Branch: `$GITHUB_REF_NAME`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Commit: `$GITHUB_SHA`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Commit URL: https://github.com/$GITHUB_REPOSITORY/commit/$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Set release version code
+        run: |
+          echo "VERSION_CODE=$((626 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Restore release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_BASE64"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > promagh-nmax-upload.jks
+          test -s promagh-nmax-upload.jks
+
+      - name: Check keystore alias names
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: keytool -list -keystore promagh-nmax-upload.jks -storepass "$KEYSTORE_PASSWORD"
+
+      - name: Show release signing SHA-1 fingerprint
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          keytool -list -v -keystore promagh-nmax-upload.jks -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" | grep -E "Alias name:|SHA1:"
+
+      - name: Build signed release APKs
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_PASSWORD"
+          test -n "$KEY_ALIAS"
+          test -n "$KEY_PASSWORD"
+          gradle :parent:assembleRelease :child:assembleRelease
+
+      - name: Package version-named release ZIP
+        run: |
+          mkdir -p dist
+          mapfile -t parent_apks < <(find parent/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | sort)
+          mapfile -t child_apks < <(find child/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | sort)
+          test "${#parent_apks[@]}" -eq 1
+          test "${#child_apks[@]}" -eq 1
+          cp "${parent_apks[0]}" dist/Parent-release.apk
+          cp "${child_apks[0]}" dist/Child-release.apk
+          zip -j "dist/v0.1.${VERSION_CODE}.zip" dist/Parent-release.apk dist/Child-release.apk
+          unzip -l "dist/v0.1.${VERSION_CODE}.zip"
+          test "$(unzip -Z1 "dist/v0.1.${VERSION_CODE}.zip" | grep -Ec '^(Parent|Child)-release\.apk$')" -eq 2
+
+      - name: Upload version-named release ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: promagh-nmax-v0.1.${{ env.VERSION_CODE }}
+          path: dist/v0.1.${{ env.VERSION_CODE }}.zip
+          if-no-files-found: error
+          retention-days: 14

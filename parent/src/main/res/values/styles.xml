@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="PromaghTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#3976C1</item>
+        <item name="android:colorControlActivated">#3976C1</item>
+        <item name="android:colorControlHighlight">#263976C1</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">#F5F8FD</item>
+        <item name="android:navigationBarColor">#F5F8FD</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowBackground">#F5F8FD</item>
+    </style>
+</resources>
