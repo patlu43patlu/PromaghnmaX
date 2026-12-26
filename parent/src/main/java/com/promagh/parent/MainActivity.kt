@@ -317,8 +317,7 @@ class MainActivity : Activity() {
             if (!settingsLoaded) return
             val next = unreadDocuments.count { doc ->
                 doc.getBoolean("read") == false &&
-                    (doc.getString("source") == "nmax_device_protection" ||
-                        allAppsSelected || doc.getString("packageName") in selectedPackages)
+                    (allAppsSelected || doc.getString("packageName") in selectedPackages)
             }
             if (parentUnreadNotificationCount == next) return
             parentUnreadNotificationCount = next
