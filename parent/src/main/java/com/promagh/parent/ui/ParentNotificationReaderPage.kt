@@ -166,8 +166,7 @@ internal class ParentNotificationReaderPage(
         val code = selectedCode()?.takeIf { it.isNotBlank() } ?: return
         val visibleUnread = records.filter { doc ->
             doc.getBoolean("read") == false &&
-                (doc.getString("source") == "nmax_device_protection" ||
-                    allAppsEnabled || doc.getString("packageName") in enabledByPackage.filterValues { it }.keys)
+                (allAppsEnabled || doc.getString("packageName") in enabledByPackage.filterValues { it }.keys)
         }
         if (visibleUnread.isEmpty()) return
 
@@ -190,8 +189,7 @@ internal class ParentNotificationReaderPage(
         target.removeAllViews()
         val selectedPackages = enabledByPackage.filterValues { it }.keys
         val visible = records.filter { doc ->
-            doc.getString("source") == "nmax_device_protection" ||
-                allAppsEnabled || doc.getString("packageName") in selectedPackages
+            allAppsEnabled || doc.getString("packageName") in selectedPackages
         }
 
         val selectedCount = selectedPackages.size
