@@ -89,22 +89,11 @@ internal fun renderParentHomePage(
         })
     }
     card(body) {
-        val openDeviceAlerts = {
-            (context as? MainActivity)?.openParentNotificationReader()
-        }
-        addView(label("Peringatan Perangkat  ›", 15f, ink, true).apply {
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { openDeviceAlerts() }
-        })
-        addView(label("•  Aplikasi baru terdeteksi", 13f, muted, false).apply {
-            isClickable = true
-            setOnClickListener { openDeviceAlerts() }
-        })
-        addView(label("•  Izin perangkat perlu diperiksa", 13f, muted, false).apply {
-            isClickable = true
-            setOnClickListener { openDeviceAlerts() }
-        })
+        addView(label("Peringatan Perangkat", 15f, ink, true))
+        addView(label(
+            "Pemantauan izin dan akses khusus nmaX akan ditampilkan di sini.",
+            13f, muted, false
+        ))
     }
     card(body) {
         addView(label("Keamanan Konten", 15f, ink, true))
