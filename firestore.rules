@@ -872,17 +872,7 @@ service cloud.firestore {
           && request.resource.data.createdAt is timestamp
           && request.resource.data.createdAt == request.time
           && request.resource.data.read == false
-          && (
-            request.resource.data.source == 'nmax_notification_listener'
-            || (
-              request.resource.data.source == 'nmax_device_protection'
-              && request.resource.data.packageName == 'com.nmax.child'
-              && request.resource.data.appName == 'nmaX'
-              && request.resource.data.title in [
-                'Aksesibilitas dinonaktifkan','Aksesibilitas aktif kembali'
-              ]
-            )
-          );
+          && request.resource.data.source == 'nmax_notification_listener';
         }
 
         allow create: if pairedChild()
