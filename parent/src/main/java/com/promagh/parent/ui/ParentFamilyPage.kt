@@ -58,7 +58,15 @@ internal fun renderParentFamilyPage(
             } else {
                 addView(label("Perangkat keluarga yang dibagikan kepada Anda.", 13f, muted, false))
             }
-            onLoadChildDevices(this, ownerUid, isOwner)
+
+            // Keep the asynchronously refreshed device list separate from the card
+            // so its removeAllViews() never removes the create-pairing-code button.
+            val devicesContainer = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(8), 0, 0)
+            }
+            addView(devicesContainer, LinearLayout.LayoutParams(-1, -2))
+            onLoadChildDevices(devicesContainer, ownerUid, isOwner)
         }
     }
 }
