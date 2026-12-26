@@ -100,7 +100,6 @@ class DeviceStatusService : Service() {
     private val remoteGalleryThumbnailMutex = Mutex()
     private var remoteMediaConnectJob: Job? = null
     private var lastRemoteMediaStatusError: String? = null
-    private var accessibilityAlertInFlight: Boolean? = null
     private val tick = object : Runnable {
         override fun run() {
             sendStatus()
@@ -1344,45 +1343,6 @@ class DeviceStatusService : Service() {
         }
     }
 
-    private fun publishAccessibilityState(code: String, enabled: Boolean) {
-        val prefs = NmaxPreferences.get(this)
-        val stateKey = "accessibility_enabled_v1_$code"
-        val previous = if (prefs.contains(stateKey)) prefs.getBoolean(stateKey, false) else null
-        if (previous == enabled || accessibilityAlertInFlight != null) return
-        if (previous == null && enabled) {
-            prefs.edit().putBoolean(stateKey, true).apply()
-            return
-        }
-
-        val title = if (enabled) "Aksesibilitas aktif kembali" else "Aksesibilitas dinonaktifkan"
-        val body = if (enabled) {
-            "Layanan Aksesibilitas nmaX sudah aktif kembali."
-        } else {
-            "Layanan Aksesibilitas nmaX dinonaktifkan. Beberapa fitur perlindungan mungkin tidak berfungsi."
-        }
-        val payload = mapOf(
-            "packageName" to packageName,
-            "appName" to "nmaX",
-            "title" to title,
-            "body" to body,
-            "postedAt" to System.currentTimeMillis(),
-            "createdAt" to FieldValue.serverTimestamp(),
-            "read" to false,
-            "source" to "nmax_device_protection"
-        )
-        accessibilityAlertInFlight = enabled
-        FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
-            .collection("notifications").add(payload)
-            .addOnSuccessListener {
-                prefs.edit().putBoolean(stateKey, enabled).apply()
-                accessibilityAlertInFlight = null
-            }
-            .addOnFailureListener { error ->
-                accessibilityAlertInFlight = null
-                recordDiag("accessibility_alert_failure", error.javaClass.simpleName + ": " + (error.message ?: ""))
-            }
-    }
-
     private fun sendStatus() {
         recordDiag("heartbeat_attempt")
         val code = NmaxPreferences.get(this).getString("paired_code", null)
@@ -1480,7 +1440,6 @@ class DeviceStatusService : Service() {
                     }
                     FirebaseFirestore.getInstance().collection("pairingCodes").document(code).update(update)
                         .addOnSuccessListener {
-                            publishAccessibilityState(code, update["accessibilityEnabled"] == true)
                             recordDiag("heartbeat_success")
                             prefs.edit().apply {
                                 if (installedAppsSignature != null && update.containsKey("installedApps")) {
