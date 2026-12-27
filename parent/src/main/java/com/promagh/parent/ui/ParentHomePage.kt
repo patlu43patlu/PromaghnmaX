@@ -89,11 +89,65 @@ internal fun renderParentHomePage(
         })
     }
     card(body) {
-        addView(label("Peringatan Perangkat", 15f, ink, true))
-        addView(label(
-            "Pemantauan izin dan akses khusus nmaX akan ditampilkan di sini.",
-            13f, muted, false
-        ))
+        val activity = context as? MainActivity
+        val status = label("Memeriksa status izin nmaX…", 13f, muted, false)
+        addView(label("Periksa Izin yang Diperlukan", 15f, ink, true))
+        addView(status)
+
+        val childCode = activity?.selectedChildCode
+        if (childCode.isNullOrBlank()) {
+            status.text = "Pilih perangkat nmaX untuk memeriksa izinnya."
+        } else {
+            activity.db.collection("pairingCodes").document(childCode).get()
+                .addOnSuccessListener { snapshot ->
+                    if (!snapshot.exists()) {
+                        status.text = "Status izin perangkat belum tersedia."
+                    } else {
+                        val enabled = snapshot.getBoolean("accessibilityEnabled") == true
+                        status.text = if (enabled) {
+                            "Aksesibilitas nmaX aktif."
+                        } else {
+                            "Aksesibilitas nmaX belum diaktifkan."
+                        }
+                    }
+                }
+                .addOnFailureListener {
+                    status.text = "Status izin belum dapat diperiksa."
+                }
+        }
+
+        isClickable = true
+        isFocusable = true
+        contentDescription = "Periksa Izin yang Diperlukan"
+        setOnClickListener {
+            val currentActivity = context as? MainActivity ?: return@setOnClickListener
+            val code = currentActivity.selectedChildCode
+            if (code.isNullOrBlank()) {
+                currentActivity.toast("Pilih perangkat nmaX terlebih dahulu.")
+                return@setOnClickListener
+            }
+            currentActivity.db.collection("pairingCodes").document(code).get()
+                .addOnSuccessListener { snapshot ->
+                    val message = if (!snapshot.exists()) {
+                        "Status izin perangkat belum tersedia."
+                    } else if (snapshot.getBoolean("accessibilityEnabled") == true) {
+                        "Aksesibilitas nmaX sudah aktif."
+                    } else {
+                        "Aksesibilitas nmaX belum aktif. Aktifkan layanan Kendali Sentuh nmaX pada Pengaturan Aksesibilitas perangkat anak."
+                    }
+                    val dialog = android.app.AlertDialog.Builder(context)
+                        .setTitle("Status Izin nmaX")
+                        .setMessage(message)
+                        .setPositiveButton("Mengerti", null)
+                        .create()
+                    dialog.show()
+                    currentActivity.stylePromaghDialog(dialog)
+                }
+                .addOnFailureListener {
+                    currentActivity.toast("Gagal memeriksa status izin. Periksa koneksi perangkat.")
+                }
+        }
+        applyPromaghPressFeedback(this)
     }
     card(body) {
         addView(label("Keamanan Konten", 15f, ink, true))
