@@ -40,7 +40,7 @@ internal class RemoteCameraPageController(
         val task = Runnable {
             if (isCameraSessionActive() && isSearchVisible() && !isRetryAvailable()) {
                 showSearchPage(
-                    "nmaX belum mengirim gambar kamera setelah 90 detik. Koneksi penonton ini dihentikan; kamera tetap aktif jika masih ada penonton lain.",
+                    "nmaX belum mengirim gambar kamera dalam 10 detik. Koneksi server ini dihentikan; tekan Coba Lagi untuk mencoba kelompok server berikutnya.",
                     failed = true
                 )
                 onFirstFrameTimeout()
@@ -48,7 +48,7 @@ internal class RemoteCameraPageController(
             timeout = null
         }
         timeout = task
-        handler.postDelayed(task, 90_000L)
+        handler.postDelayed(task, 10_000L)
     }
 
     fun setScreenAwake(enabled: Boolean) {
