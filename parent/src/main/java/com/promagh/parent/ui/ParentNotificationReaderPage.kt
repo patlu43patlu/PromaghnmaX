@@ -460,7 +460,7 @@ internal class ParentNotificationReaderPage(
     }
 
     private fun styleHyperOsDialog(dialog: AlertDialog) {
-        dialog.window?.setBackgroundDrawable(rounded(Color.rgb(250, 252, 255), dp(24)))
+        dialog.window?.setBackgroundDrawable(rounded(Color.rgb(250, 252, 255), dp(12)))
         val titleId = activity.resources.getIdentifier("alertTitle", "id", "android")
         dialog.findViewById<TextView>(titleId)?.apply {
             setTextColor(ink)
@@ -543,7 +543,7 @@ internal class ParentNotificationReaderPage(
         val page = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(12), dp(18), dp(12))
-            setBackgroundColor(Color.rgb(244, 247, 253))
+            background = rounded(Color.rgb(244, 247, 253), dp(12))
         }
         val toolbar = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -599,7 +599,7 @@ internal class ParentNotificationReaderPage(
 
         val appCard = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(Color.WHITE, dp(18))
+            background = rounded(Color.WHITE, dp(12))
             setPadding(dp(13), dp(4), dp(13), dp(4))
         }
         val appSwitches = linkedMapOf<String, Switch>()
