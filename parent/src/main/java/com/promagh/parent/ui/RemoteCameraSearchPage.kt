@@ -22,7 +22,7 @@ internal class RemoteCameraSearchPage(
     private val dp: (Int) -> Int,
     private val rounded: (Int, Int) -> GradientDrawable,
     private val button: (String, () -> Unit) -> Button,
-    private val cancelTimeout: () -> Unit,
+    private val buttonLabel: () -> String,
     private val updateStatusBar: (Int, Boolean) -> Unit,
     private val onRetry: () -> Unit,
     private val onVisibilityChanged: (Boolean) -> Unit
@@ -73,10 +73,9 @@ internal class RemoteCameraSearchPage(
         title?.text = if (failed) "Kamera belum terhubung" else "Mencari perangkat"
         messageView?.text = message
         if (failed) {
-            cancelTimeout()
             illustration?.stopSearch()
             if (retryButton == null) {
-                val retry = button("Coba Lagi", onRetry).apply {
+                val retry = button(buttonLabel(), onRetry).apply {
                     setTextColor(Color.WHITE)
                     background = rounded(blue, 14)
                 }
@@ -85,6 +84,8 @@ internal class RemoteCameraSearchPage(
                     rightMargin = dp(28)
                 })
                 retryButton = retry
+            } else {
+                retryButton?.text = buttonLabel()
             }
         } else {
             retryButton?.let { retry ->
