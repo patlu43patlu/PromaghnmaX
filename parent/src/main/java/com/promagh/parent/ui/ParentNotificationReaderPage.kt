@@ -699,22 +699,12 @@ internal class ParentNotificationReaderPage(
             gravity = Gravity.CENTER
             textSize = 13f
             setPadding(dp(8), dp(11), dp(8), dp(11))
-            setOnClickListener {
-                showingSelectedApps = false
-                refreshAppTabs()
-                refreshAppRows()
-            }
         }
         val selectedAppsTab = TextView(activity).apply {
             text = "Aplikasi Terpilih"
             gravity = Gravity.CENTER
             textSize = 13f
             setPadding(dp(8), dp(11), dp(8), dp(11))
-            setOnClickListener {
-                showingSelectedApps = true
-                refreshAppTabs()
-                refreshAppRows()
-            }
         }
         appTabs.addView(allAppsTab, LinearLayout.LayoutParams(0, -2, 1f))
         appTabs.addView(selectedAppsTab, LinearLayout.LayoutParams(0, -2, 1f))
@@ -814,6 +804,16 @@ internal class ParentNotificationReaderPage(
                 }, list.indexOfChild(appCard) + 1)
                 else empty.text = if (showingSelectedApps) "Belum ada aplikasi yang dipilih." else "Aplikasi tidak ditemukan."
             } else if (empty != null) list.removeView(empty)
+        }
+        allAppsTab.setOnClickListener {
+            showingSelectedApps = false
+            refreshAppTabs()
+            refreshAppRows()
+        }
+        selectedAppsTab.setOnClickListener {
+            showingSelectedApps = true
+            refreshAppTabs()
+            refreshAppRows()
         }
         refreshAppTabs()
         appSearch.addTextChangedListener(object : TextWatcher {
