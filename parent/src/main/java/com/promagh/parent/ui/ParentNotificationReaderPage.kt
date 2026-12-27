@@ -112,7 +112,7 @@ internal class ParentNotificationReaderPage(
         val search = EditText(activity).apply {
             hint = "Pencarian"
             textSize = 13f
-            singleLine = true
+            setSingleLine(true)
             setTextColor(ink)
             setHintTextColor(muted)
             background = rounded(Color.rgb(235, 237, 243), dp(24))
