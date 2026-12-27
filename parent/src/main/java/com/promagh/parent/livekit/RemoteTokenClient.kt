@@ -283,24 +283,30 @@ internal object RemoteTokenClient {
         connect: suspend (Session) -> T
     ): T {
         val excluded = linkedSetOf<Int>().apply { addAll(initialExcludedServerSlots) }
+        val parentCamera = feature == "camera" && role == "parent"
         var attempt = 0
         var lastError: Throwable? = null
         while (attempt < maxAttempts.coerceAtLeast(1)) {
             var session: Session? = null
-            // Camera startup is Parent-led: after a slot is excluded, the
-            // next attempt must request the next exact slot so nmaX receives
-            // the same selection command. Reusing preferredServerSlot here
-            // would keep asking for the failed server forever.
-            val requestedSlot = if (feature == "camera" && role == "parent") {
-                (preferredServerSlot.coerceAtLeast(serverSlotStart)..serverSlotEnd)
+            // Promagh requests exactly one slot per attempt. Worker must not scan
+            // the rest of the batch; only Promagh advances after this slot fails.
+            val requestedSlot = if (parentCamera) {
+                (serverSlotStart..serverSlotEnd)
                     .firstOrNull { it !in excluded }
-                    ?: preferredServerSlot
+                    ?: throw IllegalStateException(
+                        "livekit_batch_exhausted: Tidak ada slot tersisa dalam kelompok ini."
+                    )
             } else {
                 preferredServerSlot
             }
+            val requestStart = if (parentCamera) requestedSlot else serverSlotStart
+            val requestEnd = if (parentCamera) requestedSlot else serverSlotEnd
             try {
                 val result = kotlinx.coroutines.withTimeout(40_000L) {
-                    session = request(pairingCode, role, feature, excluded.toList(), requestedSlot, serverSlotStart, serverSlotEnd)
+                    session = request(
+                        pairingCode, role, feature, excluded.toList(),
+                        requestedSlot, requestStart, requestEnd
+                    )
                     connect(session!!)
                 }
                 session?.let { reportServerStatus(pairingCode, role, feature, it.serverSlot, "active") }
@@ -308,6 +314,7 @@ internal object RemoteTokenClient {
             } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
                 lastError = timeout
                 if (session != null) excluded.add(session.serverSlot)
+                else if (parentCamera) excluded.add(requestedSlot)
                 if (excluded.size >= 15) excluded.clear()
                 attempt++
                 if (attempt < maxAttempts) delay(150L)
@@ -320,6 +327,7 @@ internal object RemoteTokenClient {
                 }
                 lastError = cancelled
                 if (session != null) excluded.add(session.serverSlot)
+                else if (parentCamera) excluded.add(requestedSlot)
                 if (excluded.size >= 15) excluded.clear()
                 attempt++
                 if (attempt < maxAttempts) delay(150L)
@@ -329,19 +337,6 @@ internal object RemoteTokenClient {
                     reportServerStatus(pairingCode, role, feature, session!!.serverSlot, "quota_exhausted")
                 }
                 val message = error.localizedMessage.orEmpty()
-                // Worker rejects a known quota-exhausted slot before issuing a
-                // token, so session is still null. Exclude that exact requested
-                // slot and let the next Parent attempt select the next one.
-                if (message.contains("preferred_livekit_server_quota_exhausted", ignoreCase = true)) {
-                    excluded.add(requestedSlot)
-                }
-                if (message.contains("no_livekit_server_available", ignoreCase = true) ||
-                    message.contains("preferred_livekit_server_unavailable", ignoreCase = true)) {
-                    if (maxAttempts != Int.MAX_VALUE) {
-                        throw IllegalStateException("livekit_batch_exhausted: Tidak ada server aktif dalam kelompok ini.", error)
-                    }
-                    throw error
-                }
                 val workerStatus = Regex("""Worker menolak permintaan \((\d+)\)""")
                     .find(message)?.groupValues?.getOrNull(1)?.toIntOrNull()
                 if (error is IllegalArgumentException ||
@@ -350,11 +345,33 @@ internal object RemoteTokenClient {
                     (workerStatus != null && workerStatus in 400..499 && workerStatus != 503)) {
                     throw error
                 }
-                if (session != null) excluded.add(session.serverSlot)
-                if (message.contains("no_livekit_server_available", ignoreCase = true) ||
-                    excluded.size >= 15) {
-                    excluded.clear()
+
+                // A 503 for an exact Parent camera request means this slot is
+                // unavailable, unconfigured, unhealthy, or quota-exhausted.
+                // Exclude it and let Promagh request the next slot in this batch.
+                if (parentCamera && (
+                        workerStatus == 503 ||
+                        message.contains("no_livekit_server_available", ignoreCase = true) ||
+                        message.contains("preferred_livekit_server_unavailable", ignoreCase = true) ||
+                        message.contains("preferred_livekit_server_quota_exhausted", ignoreCase = true) ||
+                        message.contains("parent_selected_server_not_configured", ignoreCase = true)
+                    )) {
+                    excluded.add(requestedSlot)
+                    attempt++
+                    if (attempt < maxAttempts) delay(150L)
+                    continue
                 }
+
+                if (message.contains("no_livekit_server_available", ignoreCase = true) ||
+                    message.contains("preferred_livekit_server_unavailable", ignoreCase = true)) {
+                    if (maxAttempts != Int.MAX_VALUE) {
+                        throw IllegalStateException("livekit_batch_exhausted: Tidak ada server aktif dalam kelompok ini.", error)
+                    }
+                    throw error
+                }
+                if (session != null) excluded.add(session.serverSlot)
+                else if (parentCamera) excluded.add(requestedSlot)
+                if (excluded.size >= 15) excluded.clear()
                 attempt++
                 if (attempt < maxAttempts) delay(150L)
             }
