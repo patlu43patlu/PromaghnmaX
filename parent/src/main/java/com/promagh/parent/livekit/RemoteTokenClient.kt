@@ -201,10 +201,11 @@ internal object RemoteTokenClient {
         }
 
     /**
-     * Connects through the first configured LiveKit slot. If the selected server
-     * cannot be reached, request a fresh token for the next configured slot.
-     * Empty slots are skipped by the Worker; when all configured slots fail,
-     * the cycle restarts at Server 01 after a short backoff.
+     * Connects using the feature-specific failover policy. For Parent Live Camera,
+     * each request is restricted to one exact slot; the caller controls the
+     * three-slot batches and advances only after its 10-second Child response
+     * window expires. Child Live Camera remains restricted to Parent's exact slot.
+     * Other features retain their existing Worker-managed failover behavior.
      */
     private suspend fun reportServerStatus(
         pairingCode: String,
