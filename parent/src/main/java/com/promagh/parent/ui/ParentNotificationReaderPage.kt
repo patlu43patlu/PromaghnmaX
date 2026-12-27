@@ -542,8 +542,16 @@ internal class ParentNotificationReaderPage(
                 setTextIsSelectable(true)
                 setLineSpacing(dp(3).toFloat(), 1f)
             })
-        val scroll = ScrollView(activity).apply {
-            isFillViewport = true
+        // Short notifications use only the space they need; long messages remain scrollable.
+        val scroll = object : ScrollView(activity) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val maxContentHeight = (activity.resources.displayMetrics.heightPixels * 0.68f).toInt()
+                val cappedHeightSpec = MeasureSpec.makeMeasureSpec(maxContentHeight, MeasureSpec.AT_MOST)
+                super.onMeasure(widthMeasureSpec, cappedHeightSpec)
+            }
+        }.apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = false
             addView(detail)
         }
         val fullText = buildString {
@@ -569,7 +577,7 @@ internal class ParentNotificationReaderPage(
         styleHyperOsDialog(dialog)
         dialog.window?.setLayout(
             (activity.resources.displayMetrics.widthPixels * 0.92f).toInt(),
-            (activity.resources.displayMetrics.heightPixels * 0.78f).toInt()
+            android.view.WindowManager.LayoutParams.WRAP_CONTENT
         )
     }
 
