@@ -429,10 +429,23 @@ class RemoteMediaService : LifecycleService() {
             updateNotification("Live Camera tidak dapat dimulai selama Audio Satu Arah aktif.")
             return
         }
-        // Parent sends the first slot of a batch, not a chosen LiveKit server.
-        // nmaX must scan that batch itself for every new session command.
-        CameraDiagnostics.record(this@RemoteMediaService, "SESSION_START_REQUESTED", "batchStart=$preferredServerSlot")
-        if (room != null) disconnectRoom()
+        // Promagh selects the server; nmaX must join that exact slot.
+        CameraDiagnostics.record(this@RemoteMediaService, "SESSION_START_REQUESTED", "serverSlot=$preferredServerSlot")
+        if (room != null) {
+            if (preferredServerSlot > 0 && currentServerSlot != preferredServerSlot) {
+                disconnectRoom()
+            } else {
+                return
+            }
+        }
+        if (connectJob?.isActive == true) {
+            if (preferredServerSlot > 0 && currentServerSlot != preferredServerSlot) {
+                connectJob?.cancel()
+                disconnectRoom()
+            } else {
+                return
+            }
+        }
         if (connectJob?.isActive == true) {
             connectJob?.cancel()
             disconnectRoom()
@@ -449,18 +462,17 @@ class RemoteMediaService : LifecycleService() {
                     CameraDiagnostics.record(this@RemoteMediaService, "CAMERAX_PROVIDER_NOT_READY", "Provider kamera belum siap")
                     throw IllegalStateException("Penyedia kamera CameraX belum siap pada perangkat Child.")
                 }
-                val batchStart = preferredServerSlot.coerceIn(1, 15)
-                val batchEnd = minOf(batchStart + 2, 15)
+                val selectedSlot = preferredServerSlot.coerceIn(1, 15)
                 val initialCameraPosition = pendingCameraPosition ?: CameraPosition.FRONT
                 val newRoom = RemoteTokenClient.connectWithFailover(
                     pairingCode = code,
                     role = "child",
                     feature = FEATURE_CAMERA,
-                    preferredServerSlot = 0,
-                    maxAttempts = 3,
-                    attemptTimeoutMs = 10_000L,
-                    serverSlotStart = batchStart,
-                    serverSlotEnd = batchEnd
+                    preferredServerSlot = selectedSlot,
+                    maxAttempts = 1,
+                    attemptTimeoutMs = 20_000L,
+                    serverSlotStart = selectedSlot,
+                    serverSlotEnd = selectedSlot
                 ) { session ->
                     selectedServerSlot = session.serverSlot
                     selectedRoomName = session.room
@@ -504,7 +516,7 @@ class RemoteMediaService : LifecycleService() {
                         degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
                     )
                     try {
-                        kotlinx.coroutines.withTimeout(9_000L) {
+                        kotlinx.coroutines.withTimeout(25_000L) {
                             candidateRoom.connect(session.serverUrl, session.participantToken)
                             room = candidateRoom
                             candidateRoom.localParticipant.setMicrophoneEnabled(false)
