@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.text.TextUtils
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.widget.CheckBox
@@ -50,6 +52,7 @@ internal class ParentNotificationReaderPage(
     private var markAllReadInProgress = false
     private val selectedNotificationIds = linkedSetOf<String>()
     private var selectionMode = false
+    private var searchQuery = ""
 
     fun show() {
         val code = selectedCode()
@@ -62,6 +65,7 @@ internal class ParentNotificationReaderPage(
         records = emptyList()
         selectedNotificationIds.clear()
         selectionMode = false
+        searchQuery = ""
         enabledByPackage.clear()
         allAppsEnabled = false
         settingsReady = false
@@ -89,14 +93,45 @@ internal class ParentNotificationReaderPage(
         }
         top.addView(back, LinearLayout.LayoutParams(dp(42), dp(48)))
         val heading = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        heading.addView(label("Notifikasi", 21f, ink, true))
-        heading.addView(label("Riwayat pemberitahuan dari perangkat nmaX", 11f, muted, false).apply {
-            setPadding(0, dp(3), 0, 0)
-        })
-
+        heading.addView(label("Pemantauan Notifikasi", 17f, ink, true))
         top.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+        val settingsButton = TextView(activity).apply {
+            text = "☷"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(ink)
+            contentDescription = "Pengaturan aplikasi notifikasi"
+            setPadding(dp(10), 0, dp(4), 0)
+            setOnClickListener { showAppFilterDialog() }
+        }
+        top.addView(settingsButton, LinearLayout.LayoutParams(dp(42), dp(44)))
         page.addView(top)
-        // Keep the page header fixed while the notification list scrolls independently.
+
+        val search = EditText(activity).apply {
+            hint = "Pencarian"
+            textSize = 13f
+            singleLine = true
+            setTextColor(ink)
+            setHintTextColor(muted)
+            background = rounded(Color.rgb(235, 237, 243), dp(24))
+            setPadding(dp(15), dp(2), dp(15), dp(2))
+            setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_search, 0, 0, 0)
+            compoundDrawablePadding = dp(8)
+            setText(searchQuery)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    searchQuery = s?.toString().orEmpty()
+                    renderControls()
+                }
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
+        }
+        page.addView(search, LinearLayout.LayoutParams(-1, dp(42)).apply {
+            topMargin = dp(10)
+            bottomMargin = dp(8)
+        })
+        // Keep the title and search field fixed while the notification list scrolls independently.
         val scroll = ScrollView(activity).apply {
             isFillViewport = false
             clipToPadding = false
@@ -188,12 +223,19 @@ internal class ParentNotificationReaderPage(
         val target = content ?: return
         target.removeAllViews()
         val selectedPackages = enabledByPackage.filterValues { it }.keys
-        val visible = records.filter { doc ->
+        val allowed = records.filter { doc ->
             allAppsEnabled || doc.getString("packageName") in selectedPackages
         }
+        val query = searchQuery.trim().lowercase(java.util.Locale.ROOT)
+        val visible = allowed.filter { doc ->
+            query.isBlank() || listOf(
+                doc.getString("appName").orEmpty(),
+                doc.getString("title").orEmpty(),
+                doc.getString("body").orEmpty()
+            ).any { it.lowercase(java.util.Locale.ROOT).contains(query) }
+        }
 
-        val selectedCount = selectedPackages.size
-        selectedNotificationIds.retainAll(visible.map { it.id }.toSet())
+        selectedNotificationIds.retainAll(allowed.map { it.id }.toSet())
         if (selectedNotificationIds.isEmpty()) selectionMode = false
 
         if (selectionMode) {
@@ -229,8 +271,7 @@ internal class ParentNotificationReaderPage(
                 }
             }
             selectionBar.addView(cancelSelection)
-            target.addView(selectionBar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
-
+            target.addView(selectionBar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
             val deleteSelected = TextView(activity).apply {
                 text = "Hapus ${selectedNotificationIds.size} pilihan"
                 textSize = 13f
@@ -239,128 +280,142 @@ internal class ParentNotificationReaderPage(
                 setTextColor(Color.WHITE)
                 setPadding(dp(14), dp(12), dp(14), dp(12))
                 background = rounded(Color.rgb(197, 91, 105), dp(15))
-                isEnabled = selectedNotificationIds.isNotEmpty()
-                alpha = if (isEnabled) 1f else 0.55f
                 setOnClickListener { if (selectedNotificationIds.isNotEmpty()) showDeleteSelectedConfirmation() }
             }
             target.addView(deleteSelected, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         }
-        val summary = when {
-            !settingsReady -> settingsError ?: "Memuat pengaturan…"
-            allAppsEnabled -> "Semua aplikasi"
-            selectedCount > 0 -> "$selectedCount aplikasi tertentu dipilih"
-            else -> "Belum ada aplikasi yang dipilih"
-        }
-        val chooseButton = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(17), dp(17), dp(17), dp(17))
-            background = rounded(Color.rgb(255, 255, 255), dp(20))
-            isClickable = settingsReady
-            isFocusable = true
-            alpha = if (settingsReady) 1f else 0.65f
-            setOnClickListener {
-                if (settingsReady) showAppFilterDialog()
-                else Toast.makeText(activity, settingsError ?: "Sedang memuat pengaturan.", Toast.LENGTH_SHORT).show()
-            }
-        }
-        chooseButton.addView(label("Pilih aplikasi", 15f, ink, true))
-        chooseButton.addView(label(summary, 12f, muted, false).apply {
-            setPadding(0, dp(4), 0, 0)
-        })
-        target.addView(chooseButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
 
-        if (!settingsReady) return
+        if (!settingsReady) {
+            target.addView(label(settingsError ?: "Memuat notifikasi…", 13f, muted, false)
+                .apply { setPadding(dp(4), dp(16), dp(4), dp(12)) })
+            return
+        }
         if (!allAppsEnabled && selectedPackages.isEmpty()) {
-            target.addView(label("Pilih aplikasi yang notifikasinya ingin ditampilkan.", 13f, muted, false)
-                .apply { setPadding(dp(4), dp(18), dp(4), dp(12)) })
+            target.addView(label("Belum ada aplikasi yang dipilih. Buka pengaturan untuk memilih aplikasi.", 13f, muted, false)
+                .apply { setPadding(dp(4), dp(16), dp(4), dp(12)) })
             return
         }
         if (visible.isEmpty()) {
-            target.addView(label("Belum ada notifikasi dari aplikasi yang dipilih.", 13f, muted, false)
-                .apply { setPadding(dp(4), dp(18), dp(4), dp(12)) })
+            target.addView(label(
+                if (query.isNotBlank()) "Tidak ada notifikasi yang cocok dengan pencarian."
+                else "Belum ada notifikasi dari aplikasi yang dipilih.",
+                13f, muted, false
+            ).apply { setPadding(dp(4), dp(16), dp(4), dp(12)) })
             return
         }
 
-        val unreadCount = visible.count { it.getBoolean("read") != true }
-        val readCount = visible.size - unreadCount
-        target.addView(label(
-            "${visible.size} notifikasi • $unreadCount belum dibaca • $readCount sudah dibaca",
-            12f, muted, true
-        ).apply { setPadding(dp(4), dp(16), dp(4), dp(2)) })
-
-        visible.forEach { doc ->
-            val isRead = doc.getBoolean("read") == true
-            val app = doc.getString("appName").orEmpty().ifBlank { "Aplikasi" }
-            val title = doc.getString("title").orEmpty()
-            val body = doc.getString("body").orEmpty()
-            val postedAtMillis = doc.getLong("postedAt") ?: doc.getTimestamp("postedAt")?.toDate()?.time
-            val card = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-                val selected = doc.id in selectedNotificationIds
-                background = rounded(
-                    if (selected) Color.rgb(252, 228, 231)
-                    else if (isRead) Color.rgb(255, 255, 255) else Color.rgb(235, 243, 255),
-                    dp(18)
-                )
-                contentDescription = when {
-                    selected -> "Notifikasi dipilih"
-                    isRead -> "Notifikasi sudah dibaca"
-                    else -> "Notifikasi belum dibaca"
-                }
-                setOnClickListener {
-                    if (selectionMode) {
-                        if (selected) selectedNotificationIds.remove(doc.id) else selectedNotificationIds.add(doc.id)
-                        if (selectedNotificationIds.isEmpty()) selectionMode = false
-                        renderControls()
-                    } else {
-                        showNotificationDetail(app, title, body, doc)
-                        if (doc.getBoolean("read") != true) {
-                            doc.reference.update("read", true)
-                                .addOnFailureListener {
-                                    Toast.makeText(activity, "Status sudah dibaca gagal diperbarui.", Toast.LENGTH_SHORT).show()
-                                }
+        val today = java.util.Calendar.getInstance()
+        val yesterday = (today.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -1) }
+        fun dayKey(millis: Long): String {
+            val c = java.util.Calendar.getInstance().apply { timeInMillis = millis }
+            return "${c.get(java.util.Calendar.YEAR)}-${c.get(java.util.Calendar.DAY_OF_YEAR)}"
+        }
+        val todayKey = dayKey(today.timeInMillis)
+        val yesterdayKey = dayKey(yesterday.timeInMillis)
+        val groups = visible.groupBy { doc ->
+            val millis = doc.getLong("postedAt") ?: doc.getTimestamp("postedAt")?.toDate()?.time ?: 0L
+            dayKey(millis)
+        }
+        val sortedGroups = groups.entries.sortedByDescending { entry ->
+            entry.value.maxOfOrNull { it.getLong("postedAt") ?: it.getTimestamp("postedAt")?.toDate()?.time ?: 0L } ?: 0L
+        }
+        sortedGroups.forEach { (key, docs) ->
+            val newest = docs.maxOfOrNull { it.getLong("postedAt") ?: it.getTimestamp("postedAt")?.toDate()?.time ?: 0L } ?: 0L
+            val headingText = when (key) {
+                todayKey -> "Hari ini"
+                yesterdayKey -> "Kemarin"
+                else -> java.text.SimpleDateFormat("EEEE, dd MMMM", java.util.Locale("id", "ID"))
+                    .format(java.util.Date(newest))
+            }
+            target.addView(label(headingText, 11f, muted, false).apply {
+                setPadding(dp(3), dp(9), 0, dp(3))
+            })
+            docs.sortedByDescending { it.getLong("postedAt") ?: it.getTimestamp("postedAt")?.toDate()?.time ?: 0L }
+                .forEach { doc ->
+                    val app = doc.getString("appName").orEmpty().ifBlank { "Aplikasi" }
+                    val title = doc.getString("title").orEmpty()
+                    val body = doc.getString("body").orEmpty()
+                    val isRead = doc.getBoolean("read") == true
+                    val postedAtMillis = doc.getLong("postedAt") ?: doc.getTimestamp("postedAt")?.toDate()?.time
+                    val pkg = doc.getString("packageName").orEmpty()
+                    val iconEncoded = catalogApps.firstOrNull { it.first == pkg }?.third
+                    val selected = doc.id in selectedNotificationIds
+                    val card = LinearLayout(activity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(11), dp(10), dp(12), dp(10))
+                        background = rounded(
+                            if (selected) Color.rgb(252, 228, 231) else Color.WHITE,
+                            dp(16)
+                        )
+                        setOnClickListener {
+                            if (selectionMode) {
+                                if (selected) selectedNotificationIds.remove(doc.id) else selectedNotificationIds.add(doc.id)
+                                if (selectedNotificationIds.isEmpty()) selectionMode = false
+                                renderControls()
+                            } else {
+                                showNotificationDetail(app, title, body, doc)
+                                if (!isRead) doc.reference.update("read", true)
+                                    .addOnFailureListener {
+                                        Toast.makeText(activity, "Status sudah dibaca gagal diperbarui.", Toast.LENGTH_SHORT).show()
+                                    }
+                            }
+                        }
+                        setOnLongClickListener {
+                            selectionMode = true
+                            selectedNotificationIds.add(doc.id)
+                            renderControls()
+                            true
                         }
                     }
+                    val icon = ImageView(activity).apply {
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        val bitmap = iconEncoded?.let {
+                            try {
+                                val bytes = Base64.decode(it, Base64.DEFAULT)
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            } catch (_: Exception) { null }
+                        }
+                        if (bitmap != null) setImageBitmap(bitmap)
+                        else setImageResource(android.R.drawable.sym_def_app_icon)
+                    }
+                    card.addView(icon, LinearLayout.LayoutParams(dp(34), dp(34)).apply {
+                        rightMargin = dp(10)
+                    })
+                    val textColumn = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+                    val appRow = LinearLayout(activity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    appRow.addView(label(app, 11f, ink, true), LinearLayout.LayoutParams(0, -2, 1f))
+                    if (postedAtMillis != null && postedAtMillis > 0L) {
+                        appRow.addView(label(
+                            java.text.SimpleDateFormat("HH:mm", java.util.Locale("id", "ID"))
+                                .format(java.util.Date(postedAtMillis)),
+                            10f, muted, false
+                        ))
+                    }
+                    textColumn.addView(appRow)
+                    if (title.isNotBlank()) textColumn.addView(label(title, 13f, ink, true).apply {
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        setPadding(0, dp(3), 0, 0)
+                    })
+                    if (body.isNotBlank()) textColumn.addView(label(body, 12f, muted, false).apply {
+                        maxLines = 2
+                        ellipsize = TextUtils.TruncateAt.END
+                        setPadding(0, dp(2), 0, 0)
+                    })
+                    if (!isRead) textColumn.addView(label("Belum dibaca", 9f, blue, true).apply {
+                        setPadding(0, dp(3), 0, 0)
+                    })
+                    card.addView(textColumn, LinearLayout.LayoutParams(0, -2, 1f))
+                    target.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
+                        topMargin = dp(6)
+                    })
                 }
-                setOnLongClickListener {
-                    if (!selectionMode) selectionMode = true
-                    selectedNotificationIds.add(doc.id)
-                    renderControls()
-                    true
-                }
-            }
-            val selected = doc.id in selectedNotificationIds
-            val selectedText = Color.rgb(143, 59, 73)
-            card.addView(label(
-                if (isRead) "SUDAH DIBACA" else "BELUM DIBACA",
-                10f,
-                if (selected) Color.rgb(177, 76, 91) else if (isRead) muted else blue,
-                true
-            ))
-            card.addView(label(app, 12f, if (selected) selectedText else blue, true).apply { setPadding(0, dp(4), 0, 0) })
-            card.addView(label(title.ifBlank { "(Tanpa judul)" }, 15f, if (selected) selectedText else ink, true).apply {
-                setPadding(0, dp(5), 0, dp(3))
-            })
-            if (body.isNotBlank()) card.addView(label(body, 13f, if (selected) Color.rgb(158, 91, 101) else muted, false).apply {
-                maxLines = 3
-                ellipsize = TextUtils.TruncateAt.END
-                setLineSpacing(dp(2).toFloat(), 1f)
-            })
-            if (postedAtMillis != null && postedAtMillis > 0L) {
-                card.addView(label(
-                    java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale("id", "ID"))
-                        .format(java.util.Date(postedAtMillis)),
-                    10f, muted, false
-                ).apply { setPadding(0, dp(7), 0, 0) })
-            }
-            target.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(9)
-            })
         }
     }
-
 
     private fun showDeleteSelectedConfirmation() {
         val selectedDocs = records.filter { it.id in selectedNotificationIds }
