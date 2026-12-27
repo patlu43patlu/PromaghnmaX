@@ -452,7 +452,7 @@ service cloud.firestore {
             // nmax tambahan: field blokir aplikasi
             'appBlockEnabled','blockedApps',
             'remoteCameraCommand','remoteCameraCommandAt',
-            'remoteCameraServerSlot',
+            'remoteCameraServerSlot','remoteCameraSessionId',
             'remoteAudioCommand','remoteAudioCommandAt',
             'remoteAudioSessionCommand','remoteAudioSessionCommandAt',
             'remoteCameraResolutionCommand','remoteCameraResolutionCommandAt',
@@ -520,6 +520,13 @@ service cloud.firestore {
               request.resource.data.remoteCameraServerSlot is int
               && request.resource.data.remoteCameraServerSlot >= 1
               && request.resource.data.remoteCameraServerSlot <= 15
+            )
+          )
+          && (
+            !changed.hasAny(['remoteCameraSessionId'])
+            || (
+              request.resource.data.remoteCameraSessionId is string
+              && request.resource.data.remoteCameraSessionId.size() == 36
             )
           )
           && (
@@ -691,6 +698,40 @@ service cloud.firestore {
           && request.resource.data.screenDeviceStateAt == request.time;
       }
 
+      function childCanUpdateCameraConnectionStatus() {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+
+        return isChild()
+          && resource.data.status == 'connected'
+          && resource.data.childUid == request.auth.uid
+          && changed.hasAll([
+            'remoteCameraConnectionSessionId',
+            'remoteCameraConnectionServerSlot',
+            'remoteCameraConnectionRoom',
+            'remoteCameraConnectionStatus',
+            'remoteCameraConnectionStatusAt'
+          ])
+          && changed.hasOnly([
+            'remoteCameraConnectionSessionId',
+            'remoteCameraConnectionServerSlot',
+            'remoteCameraConnectionRoom',
+            'remoteCameraConnectionStatus',
+            'remoteCameraConnectionStatusAt'
+          ])
+          && request.resource.data.remoteCameraConnectionSessionId is string
+          && request.resource.data.remoteCameraConnectionSessionId.size() == 36
+          && request.resource.data.remoteCameraConnectionServerSlot is int
+          && request.resource.data.remoteCameraConnectionServerSlot >= 1
+          && request.resource.data.remoteCameraConnectionServerSlot <= 15
+          && request.resource.data.remoteCameraConnectionRoom is string
+          && request.resource.data.remoteCameraConnectionRoom.size() > 0
+          && request.resource.data.remoteCameraConnectionRoom.size() <= 128
+          && request.resource.data.remoteCameraConnectionStatus in [
+            'connecting','ready','failed'
+          ]
+          && request.resource.data.remoteCameraConnectionStatusAt == request.time;
+      }
+
       function childCanUpdateCameraResolution() {
         let changed = request.resource.data.diff(resource.data).affectedKeys();
 
@@ -809,6 +850,15 @@ service cloud.firestore {
           'screenDeviceState','screenDeviceStateAt'
         ])
         && childCanUpdateScreenState()
+      ) || (
+        updateTouches([
+          'remoteCameraConnectionSessionId',
+          'remoteCameraConnectionServerSlot',
+          'remoteCameraConnectionRoom',
+          'remoteCameraConnectionStatus',
+          'remoteCameraConnectionStatusAt'
+        ])
+        && childCanUpdateCameraConnectionStatus()
       ) || (
         updateTouches([
           'remoteCameraResolution','remoteCameraResolutionAt'
