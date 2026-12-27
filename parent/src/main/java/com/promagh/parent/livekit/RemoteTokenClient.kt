@@ -178,6 +178,61 @@ internal object RemoteTokenClient {
      * Empty slots are skipped by the Worker; when all configured slots fail,
      * the cycle restarts at Server 01 after a short backoff.
      */
+    private suspend fun reportServerStatus(
+        pairingCode: String,
+        role: String,
+        feature: String,
+        slot: Int,
+        status: String
+    ) {
+        withContext(Dispatchers.IO) {
+            try {
+                val user = FirebaseAuth.getInstance().currentUser ?: return@withContext
+                val idToken = user.getIdToken(false).await().token ?: return@withContext
+                val connection = (URL(BuildConfig.REMOTE_TOKEN_ENDPOINT).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 5_000
+                    readTimeout = 5_000
+                    doOutput = true
+                    setRequestProperty("Authorization", "Bearer $idToken")
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                }
+                try {
+                    val body = JSONObject()
+                        .put("action", "report_server_status")
+                        .put("pairingCode", pairingCode)
+                        .put("role", role)
+                        .put("feature", feature)
+                        .put("slot", slot)
+                        .put("status", status)
+                        .toString()
+                    connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                    connection.responseCode
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (_: Exception) {
+                // Reporting must never interrupt an active or failover connection.
+            }
+        }
+    }
+
+    private fun isExplicitQuotaError(error: Throwable): Boolean {
+        val messages = generateSequence(error) { it.cause }
+            .take(6)
+            .mapNotNull { it.message }
+            .joinToString(" ")
+            .lowercase()
+        return listOf(
+            "quota exceeded",
+            "quota exhausted",
+            "usage limit exceeded",
+            "participant limit reached",
+            "maximum number of participants",
+            "resource exhausted"
+        ).any(messages::contains)
+    }
+
     suspend fun <T> connectWithFailover(
         pairingCode: String,
         role: String,
@@ -195,10 +250,12 @@ internal object RemoteTokenClient {
         while (attempt < maxAttempts.coerceAtLeast(1)) {
             var session: Session? = null
             try {
-                return kotlinx.coroutines.withTimeout(40_000L) {
+                val result = kotlinx.coroutines.withTimeout(40_000L) {
                     session = request(pairingCode, role, feature, excluded.toList(), preferredServerSlot, serverSlotStart, serverSlotEnd)
                     connect(session!!)
                 }
+                session?.let { reportServerStatus(pairingCode, role, feature, it.serverSlot, "active") }
+                return result
             } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
                 lastError = timeout
                 if (session != null) excluded.add(session.serverSlot)
@@ -217,6 +274,9 @@ internal object RemoteTokenClient {
                 if (attempt < maxAttempts) delay(150L)
             } catch (error: Throwable) {
                 lastError = error
+                if (session != null && isExplicitQuotaError(error)) {
+                    reportServerStatus(pairingCode, role, feature, session!!.serverSlot, "quota_exhausted")
+                }
                 val message = error.localizedMessage.orEmpty()
                 if (message.contains("no_livekit_server_available", ignoreCase = true) ||
                     message.contains("preferred_livekit_server_unavailable", ignoreCase = true)) {
