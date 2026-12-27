@@ -214,7 +214,6 @@ internal fun MainActivity.createRemoteCameraPageController(): RemoteCameraPageCo
         activity = this,
         searchPage = cameraSearchPageRenderer,
         isCameraSessionActive = { remotePageOpen && remoteActiveFeature == "camera" },
-        isSearchVisible = { remoteCameraSearchVisible },
         container = { remoteCameraPageContainer },
         livePage = { remoteCameraLivePage },
         renderer = { remoteRenderer },
