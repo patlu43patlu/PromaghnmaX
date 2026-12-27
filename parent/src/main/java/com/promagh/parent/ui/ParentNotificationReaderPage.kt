@@ -140,7 +140,10 @@ internal class ParentNotificationReaderPage(
             isVerticalScrollBarEnabled = false
             setPadding(0, 0, 0, dp(12))
         }
-        val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        val body = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(3), dp(2), dp(3), dp(8))
+        }
         content = body
         scroll.addView(body, LinearLayout.LayoutParams(-1, -2))
         page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -339,7 +342,13 @@ internal class ParentNotificationReaderPage(
                         background = rounded(
                             if (selected) Color.rgb(252, 228, 231) else Color.WHITE,
                             dp(8)
-                        )
+                        ).also { shape ->
+                            shape.setStroke(
+                                dp(1),
+                                if (selected) Color.rgb(235, 190, 197) else Color.rgb(226, 232, 241)
+                            )
+                        }
+                        elevation = dp(3).toFloat()
                         setOnClickListener {
                             if (selectionMode) {
                                 if (selected) selectedNotificationIds.remove(doc.id) else selectedNotificationIds.add(doc.id)
