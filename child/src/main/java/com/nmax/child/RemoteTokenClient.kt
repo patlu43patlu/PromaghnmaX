@@ -88,9 +88,9 @@ internal object RemoteTokenClient {
         }
 
     /**
-     * Connects through the first configured LiveKit slot. If the selected server
-     * cannot be reached, the caller may request the next slot. Camera sessions
-     * are pinned to the exact slot selected by Parent and never fail over alone.
+     * Tries configured LiveKit candidates within the requested range. For Live
+     * Camera, nmaX owns the selection and reports the successfully joined slot
+     * and room to Promagh; Promagh must then join that exact room.
      */
     suspend fun <T> connectWithFailover(
         pairingCode: String,
