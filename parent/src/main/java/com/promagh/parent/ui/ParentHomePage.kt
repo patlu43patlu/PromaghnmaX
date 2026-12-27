@@ -88,73 +88,65 @@ internal fun renderParentHomePage(
             (context as? MainActivity)?.openAppManagement()
         })
     }
-    card(body) {
-        val activity = context as? MainActivity
-        val status = label("Memeriksa status izin nmaX…", 13f, muted, false)
-        addView(label("Periksa Izin yang Diperlukan", 15f, ink, true))
-        addView(status)
-
-        fun permissionSummary(snapshot: com.google.firebase.firestore.DocumentSnapshot): String {
-            if (!snapshot.exists()) return "Status izin perangkat belum tersedia."
-            val permissions = listOf(
-                "accessibilityEnabled" to "Aksesibilitas / Kendali Sentuh",
-                "usageAccessEnabled" to "Akses penggunaan aplikasi",
-                "cameraPermissionEnabled" to "Kamera",
-                "microphonePermissionEnabled" to "Mikrofon",
-                "locationPermissionEnabled" to "Lokasi",
-                "backgroundLocationEnabled" to "Lokasi latar belakang",
-                "mediaAccessEnabled" to "Foto dan video",
-                "overlayPermissionEnabled" to "Tampil di atas aplikasi lain",
-                "exactAlarmEnabled" to "Alarm terjadwal",
-                "batteryOptimizationExempt" to "Pengecualian optimasi baterai"
-            )
-            val missing = permissions.filter { (field, _) -> snapshot.getBoolean(field) != true }
-                .map { it.second }
-            return if (missing.isEmpty()) {
-                "nmaX terlindungi sepenuhnya\nSemua Izin Aktif"
-            } else {
-                "Izin yang belum aktif:\n" + missing.joinToString("\n") { "• $it" }
-            }
+    val activity = context as? MainActivity
+    val permissionCard = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        setPadding(dp(16), dp(16), dp(14), dp(16))
+        background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(Color.WHITE)
+            cornerRadius = dp(18).toFloat()
         }
-
-        val childCode = activity?.selectedChildCode
-        if (childCode.isNullOrBlank()) {
-            status.text = "Pilih perangkat nmaX untuk memeriksa izinnya."
-        } else {
-            activity?.let { parentActivity ->
-                parentActivity.db.collection("pairingCodes").document(childCode).get()
-                    .addOnSuccessListener { snapshot -> status.text = permissionSummary(snapshot) }
-                    .addOnFailureListener { status.text = "Status izin belum dapat diperiksa." }
-            }
-        }
-
         isClickable = true
         isFocusable = true
         contentDescription = "Periksa Izin yang Diperlukan"
         setOnClickListener {
-            val currentActivity = context as? MainActivity ?: return@setOnClickListener
-            val code = currentActivity.selectedChildCode
-            if (code.isNullOrBlank()) {
-                currentActivity.toast("Pilih perangkat nmaX terlebih dahulu.")
-                return@setOnClickListener
-            }
-            currentActivity.db.collection("pairingCodes").document(code).get()
-                .addOnSuccessListener { snapshot ->
-                    val message = permissionSummary(snapshot)
-                    val dialog = android.app.AlertDialog.Builder(context)
-                        .setTitle("Status Izin nmaX")
-                        .setMessage(message)
-                        .setPositiveButton("Mengerti", null)
-                        .create()
-                    dialog.show()
-                    currentActivity.stylePromaghDialog(dialog)
-                }
-                .addOnFailureListener {
-                    currentActivity.toast("Gagal memeriksa status izin. Periksa koneksi perangkat.")
-                }
+            val parent = context as? MainActivity ?: return@setOnClickListener
+            parent.openRequiredPermissionsPage()
         }
-        activity?.applyPressFeedback(this)
     }
+    permissionCard.addView(label("Periksa Izin yang Diperlukan", 15f, ink, true),
+        LinearLayout.LayoutParams(0, -2, 1f))
+    val indicator = TextView(context).apply {
+        text = "›"
+        textSize = 28f
+        gravity = android.view.Gravity.CENTER
+        setTextColor(muted)
+    }
+    val warningDot = TextView(context).apply {
+        text = "•"
+        textSize = 23f
+        gravity = android.view.Gravity.CENTER
+        setTextColor(Color.rgb(235, 67, 82))
+        visibility = View.GONE
+        contentDescription = "Ada izin yang belum diberikan"
+    }
+    permissionCard.addView(warningDot, LinearLayout.LayoutParams(dp(17), dp(34)))
+    permissionCard.addView(indicator, LinearLayout.LayoutParams(dp(24), dp(38)))
+    activity?.let { parent ->
+        val code = parent.selectedChildCode
+        if (!code.isNullOrBlank()) {
+            parent.db.collection("pairingCodes").document(code).get()
+                .addOnSuccessListener { snapshot ->
+                    val fields = listOf(
+                        "accessibilityEnabled", "usageAccessEnabled", "cameraPermissionEnabled",
+                        "microphonePermissionEnabled", "locationPermissionEnabled",
+                        "backgroundLocationEnabled", "mediaAccessEnabled",
+                        "overlayPermissionEnabled", "exactAlarmEnabled", "batteryOptimizationExempt"
+                    )
+                    val hasMissing = !snapshot.exists() || fields.any { snapshot.getBoolean(it) != true }
+                    warningDot.visibility = if (hasMissing) View.VISIBLE else View.GONE
+                }
+                .addOnFailureListener { warningDot.visibility = View.VISIBLE }
+        } else {
+            warningDot.visibility = View.VISIBLE
+        }
+    }
+    activity?.applyPressFeedback(permissionCard)
+    body.addView(permissionCard, LinearLayout.LayoutParams(-1, -2).apply {
+        topMargin = dp(5)
+        bottomMargin = dp(8)
+    })
     card(body) {
         addView(label("Keamanan Konten", 15f, ink, true))
         addView(label(
