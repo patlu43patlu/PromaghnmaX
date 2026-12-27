@@ -64,12 +64,13 @@ internal object RemoteServerProbe {
             try { room.release() } catch (_: Throwable) {}
         }
 
-        when (result.outcome) {
-            Outcome.ACTIVE -> reportProbeStatus(slot, "active")
-            Outcome.QUOTA_EXHAUSTED -> reportProbeStatus(slot, "quota_exhausted")
-            Outcome.FAILED -> Unit // Kegagalan sementara tidak menandai server sebagai mati.
+        val status = when (result.outcome) {
+            Outcome.ACTIVE -> "active"
+            Outcome.QUOTA_EXHAUSTED -> "quota_exhausted"
+            Outcome.FAILED -> return result // Kegagalan sementara tidak menandai server sebagai mati.
         }
-        return result
+        return if (reportProbeStatus(slot, status)) result
+        else result.copy(message = "${result.message} Status belum tersimpan di server.")
     }
 
     private fun isQuotaError(error: Throwable): Boolean {
@@ -105,7 +106,7 @@ internal object RemoteServerProbe {
             if (status !in 200..299) {
                 val reason = json.optString("error", "probe_failed")
                 throw IllegalStateException(
-                    if (reason == "unknown_action") "Worker belum mendukung uji koneksi. Konfigurasi tetap tersimpan."
+                    if (reason == "unknown_action" || reason == "invalid_request") "Worker belum mendukung uji koneksi. Konfigurasi tetap tersimpan."
                     else "Worker menolak uji koneksi ($status): $reason"
                 )
             }
@@ -120,10 +121,10 @@ internal object RemoteServerProbe {
         }
     }
 
-    private suspend fun reportProbeStatus(slot: Int, status: String) = withContext(Dispatchers.IO) {
+    private suspend fun reportProbeStatus(slot: Int, status: String): Boolean = withContext(Dispatchers.IO) {
         try {
-            val user = FirebaseAuth.getInstance().currentUser ?: return@withContext
-            val idToken = user.getIdToken(false).await().token ?: return@withContext
+            val user = FirebaseAuth.getInstance().currentUser ?: return@withContext false
+            val idToken = user.getIdToken(false).await().token ?: return@withContext false
             val connection = openWorkerConnection(idToken, connectTimeout = 5_000, readTimeout = 5_000)
             try {
                 val body = JSONObject()
@@ -132,14 +133,15 @@ internal object RemoteServerProbe {
                     .put("status", status)
                     .toString()
                 connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                connection.responseCode
+                connection.responseCode in 200..299
             } finally {
                 connection.disconnect()
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            // Pelaporan hanya penanda tampilan; kegagalannya tidak boleh mengganggu aplikasi.
+            // Kegagalan lapor tidak boleh mengganggu aplikasi; cukup diberi tahu lewat pesan hasil.
+            false
         }
     }
 
