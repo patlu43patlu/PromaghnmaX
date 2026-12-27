@@ -65,6 +65,7 @@ internal class RemoteSessionStartupController(
                             // not enough when the project's participant-minute allowance
                             // has been exhausted. If nmaX has failed over elsewhere, this
                             // candidate is rejected and Parent advances to the same slot.
+                            awaitChildParticipant(candidateRoom, selectedServerSlot)
                         } catch (error: Throwable) {
                             disconnectRoom(candidateRoom)
                             throw error
