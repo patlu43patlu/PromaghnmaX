@@ -46,8 +46,8 @@ internal object RemoteTokenClient {
                 ?: throw IllegalStateException("Token Firebase tidak tersedia.")
             val connection = (URL(BuildConfig.REMOTE_TOKEN_ENDPOINT).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 15_000
-                readTimeout = 15_000
+                connectTimeout = 8_000
+                readTimeout = 8_000
                 doOutput = true
                 setRequestProperty("Authorization", "Bearer $idToken")
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -214,7 +214,7 @@ internal object RemoteTokenClient {
                 if (session != null) excluded.add(session.serverSlot)
                 if (excluded.size >= 15) excluded.clear()
                 attempt++
-                delay(minOf(15_000L, 2_000L * attempt.coerceAtMost(7)))
+                if (attempt < maxAttempts) delay(150L)
             } catch (error: Throwable) {
                 lastError = error
                 val message = error.localizedMessage.orEmpty()
