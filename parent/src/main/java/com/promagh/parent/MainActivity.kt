@@ -300,7 +300,7 @@ class MainActivity : Activity() {
             return
         }
         requiredPermissionsPageOpen = true
-        updateStatusBar(Color.rgb(220, 247, 220), darkIcons = true, navigationColor = Color.WHITE)
+        updateStatusBar(Color.rgb(220, 247, 220), darkIcons = true, navigationColor = Color.rgb(220, 247, 220))
         parentRequiredPermissionsPage.show()
     }
     internal var notificationUnreadListener: ListenerRegistration? = null
