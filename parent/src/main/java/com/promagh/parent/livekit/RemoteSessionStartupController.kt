@@ -35,11 +35,13 @@ internal class RemoteSessionStartupController(
 ) {
     fun start(pairingCode: String, feature: String, renderer: TextureViewRenderer): Job =
         scope.launch {
+            var batchStart = 1
+            var batchEnd = 3
             try {
                 if (feature == "camera") onConnectionStarted()
                 var selectedServerSlot = 0
-                val batchStart = if (feature == "camera") preferredServerSlot().coerceIn(1, 15) else 1
-                val batchEnd = if (feature == "camera") minOf(batchStart + 2, 15) else 15
+                batchStart = if (feature == "camera") preferredServerSlot().coerceIn(1, 15) else 1
+                batchEnd = if (feature == "camera") minOf(batchStart + 2, 15) else 15
                 val startCommand = RemoteSessionStartCommand.create(feature)
                 val room = RemoteTokenClient.connectWithFailover(
                     pairingCode = pairingCode,
