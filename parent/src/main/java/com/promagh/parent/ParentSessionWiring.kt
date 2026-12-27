@@ -269,7 +269,7 @@ internal fun MainActivity.createRemoteAudioSessionController(): RemoteAudioSessi
         getEventJob = { remoteEventJob },
         setEventJob = { remoteEventJob = it },
         setRoom = { remoteRoom = it },
-        preferredServerSlot = { if (remoteActiveFeature == "camera") remoteCameraNextServerSlot else 0 },
+        preferredServerSlot = ::preferredServerSlot,
         closeRemoteRoom = ::closeRemoteRoom,
         showDashboard = ::showDashboard,
         toast = ::toast
@@ -327,7 +327,7 @@ internal fun MainActivity.createRemoteViewerControlBar(): RemoteViewerControlBar
 internal fun MainActivity.createRemoteSessionStartupController(): RemoteSessionStartupController =
     RemoteSessionStartupController(
         scope = remoteScope,
-        preferredServerSlot = ::preferredServerSlot,
+        preferredServerSlot = { if (remoteActiveFeature == "camera") remoteCameraNextServerSlot else 0 },
         onConnectionStarted = { remoteCameraSessionDiagnostics.connectionStarted() },
         sendStartCommand = { code, command ->
             try {
