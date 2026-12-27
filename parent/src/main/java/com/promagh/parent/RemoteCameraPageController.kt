@@ -2,7 +2,6 @@ package com.promagh.parent
 
 import android.app.Activity
 import android.graphics.Color
-import android.os.Handler
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -14,42 +13,17 @@ import io.livekit.android.room.track.VideoTrack
 /** Owns the Parent camera search/live page switch and first-frame timeout. */
 internal class RemoteCameraPageController(
     private val activity: Activity,
-    private val handler: Handler,
     private val searchPage: RemoteCameraSearchPage,
     private val isCameraSessionActive: () -> Boolean,
     private val isSearchVisible: () -> Boolean,
-    private val isRetryAvailable: () -> Boolean,
     private val container: () -> FrameLayout?,
     private val livePage: () -> LinearLayout?,
     private val renderer: () -> TextureViewRenderer?,
     private val videoTrack: () -> VideoTrack?,
     private val setSearchVisible: (Boolean) -> Unit,
     private val clearLivePage: () -> Unit,
-    private val updateStatusBar: (Int, Boolean) -> Unit,
-    private val onFirstFrameTimeout: () -> Unit
+    private val updateStatusBar: (Int, Boolean) -> Unit
 ) {
-    private var timeout: Runnable? = null
-
-    fun cancelSearchTimeout() {
-        timeout?.let(handler::removeCallbacks)
-        timeout = null
-    }
-
-    fun startSearchTimeout() {
-        cancelSearchTimeout()
-        val task = Runnable {
-            if (isCameraSessionActive() && isSearchVisible() && !isRetryAvailable()) {
-                showSearchPage(
-                    "nmaX belum mengirim gambar kamera dalam 10 detik. Koneksi server ini dihentikan; tekan Coba Lagi untuk mencoba kelompok server berikutnya.",
-                    failed = true
-                )
-                onFirstFrameTimeout()
-            }
-            timeout = null
-        }
-        timeout = task
-        handler.postDelayed(task, 10_000L)
-    }
 
     fun setScreenAwake(enabled: Boolean) {
         if (enabled) {
@@ -70,7 +44,6 @@ internal class RemoteCameraPageController(
         if (!isCameraSessionActive()) return
         val target = container() ?: return
         val page = livePage() ?: return
-        cancelSearchTimeout()
         searchPage.onLivePageShown()
         target.removeAllViews()
         target.addView(page, FrameLayout.LayoutParams(-1, -1))
