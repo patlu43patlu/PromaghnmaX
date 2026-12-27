@@ -604,7 +604,7 @@ class RemoteMediaService : LifecycleService() {
         roomName: String,
         status: String
     ) {
-        if (sessionId.isBlank() || serverSlot !in 1..15 || roomName.isBlank()) return
+        if (sessionId.isBlank() || serverSlot !in 1..15) return
         FirebaseFirestore.getInstance()
             .collection("pairingCodes")
             .document(code)
