@@ -569,11 +569,12 @@ internal class ParentNotificationReaderPage(
             return
         }
         val code = selectedCode()?.takeIf { it.isNotBlank() } ?: return
-        lateinit var dialog: AlertDialog
+        root.removeAllViews()
+        root.setBackgroundColor(Color.rgb(244, 247, 253))
         val page = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(12), dp(18), dp(12))
-            background = rounded(Color.rgb(244, 247, 253), dp(12))
+            setBackgroundColor(Color.rgb(244, 247, 253))
         }
         val toolbar = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -584,7 +585,7 @@ internal class ParentNotificationReaderPage(
             textSize = 32f
             setTextColor(blue)
             gravity = Gravity.CENTER
-            setOnClickListener { dialog.dismiss() }
+            setOnClickListener { show() }
         }
         toolbar.addView(back, LinearLayout.LayoutParams(dp(42), dp(48)))
         toolbar.addView(label("Pengaturan Notifikasi", 18f, ink, true),
@@ -619,7 +620,7 @@ internal class ParentNotificationReaderPage(
         masterCard.addView(master)
         list.addView(masterCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
 
-        list.addView(label("Pengunjung Notifikasi", 15f, ink, true).apply {
+        list.addView(label("Aplikasi Notifikasi", 15f, ink, true).apply {
             setPadding(dp(3), dp(8), dp(3), dp(4))
         })
         list.addView(label(
@@ -697,7 +698,7 @@ internal class ParentNotificationReaderPage(
             textSize = 14f
             setTextColor(muted)
             setPadding(dp(16), dp(13), dp(16), dp(13))
-            setOnClickListener { dialog.dismiss() }
+            setOnClickListener { show() }
         }
         val save = TextView(activity).apply {
             text = "Simpan"
@@ -705,17 +706,15 @@ internal class ParentNotificationReaderPage(
             textSize = 14f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
-            background = rounded(blue, dp(15))
+            background = rounded(blue, dp(8))
             setPadding(dp(24), dp(13), dp(24), dp(13))
         }
         footer.addView(cancel, LinearLayout.LayoutParams(0, -2, 1f))
         footer.addView(save)
         page.addView(footer)
 
-        dialog = AlertDialog.Builder(activity).setView(page).create()
-        // Rebind toolbar/footer actions now that the dialog exists.
-        back.setOnClickListener { dialog.dismiss() }
-        cancel.setOnClickListener { dialog.dismiss() }
+        back.setOnClickListener { show() }
+        cancel.setOnClickListener { show() }
         save.setOnClickListener {
             if (!master.isChecked && (!catalogLoaded || catalogError != null || catalogApps.isEmpty())) {
                 Toast.makeText(activity, "Daftar aplikasi belum tersedia. Pengaturan tidak diubah.", Toast.LENGTH_SHORT).show()
@@ -751,7 +750,7 @@ internal class ParentNotificationReaderPage(
             batch.commit()
                 .addOnSuccessListener {
                     Toast.makeText(activity, "Pengaturan notifikasi berhasil disimpan.", Toast.LENGTH_SHORT).show()
-                    dialog.dismiss()
+                    show()
                 }
                 .addOnFailureListener {
                     save.isEnabled = true
@@ -759,19 +758,7 @@ internal class ParentNotificationReaderPage(
                     Toast.makeText(activity, "Pengaturan gagal disimpan. Periksa koneksi lalu coba lagi.", Toast.LENGTH_LONG).show()
                 }
         }
-        dialog.setOnShowListener {
-            dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-            dialog.window?.setLayout(
-                (activity.resources.displayMetrics.widthPixels * 0.94f).toInt(),
-                (activity.resources.displayMetrics.heightPixels * 0.90f).toInt()
-            )
-        }
-        dialog.show()
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        dialog.window?.setLayout(
-            (activity.resources.displayMetrics.widthPixels * 0.94f).toInt(),
-            (activity.resources.displayMetrics.heightPixels * 0.90f).toInt()
-        )
+        root.addView(page, LinearLayout.LayoutParams(-1, -1))
     }
 
     private fun showMessage(message: String) {
