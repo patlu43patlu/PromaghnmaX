@@ -195,6 +195,7 @@ internal fun MainActivity.createCameraSearchPageRenderer(): RemoteCameraSearchPa
         updateStatusBar = { color, darkIcons -> updateStatusBar(color, darkIcons) },
         onRetry = {
             CameraDiagnostics.record(this@createCameraSearchPageRenderer, "PARENT_CAMERA_RETRY_TAPPED", "pengguna meminta sesi kamera baru")
+            remoteCameraRetryBatchPending = true
             closeRemoteRoom()
             showDashboard()
             openRemoteViewer("camera")
@@ -268,7 +269,7 @@ internal fun MainActivity.createRemoteAudioSessionController(): RemoteAudioSessi
         getEventJob = { remoteEventJob },
         setEventJob = { remoteEventJob = it },
         setRoom = { remoteRoom = it },
-        preferredServerSlot = ::preferredServerSlot,
+        preferredServerSlot = { if (remoteActiveFeature == "camera") remoteCameraNextServerSlot else 0 },
         closeRemoteRoom = ::closeRemoteRoom,
         showDashboard = ::showDashboard,
         toast = ::toast
@@ -359,7 +360,8 @@ internal fun MainActivity.createRemoteSessionStartupController(): RemoteSessionS
         onWaiting = { feature, serverSlot -> remoteSessionStatusPresenter.showConnectedWaiting(feature, serverSlot) },
         onFailure = { feature, error ->
             remoteSessionStatusPresenter.showConnectionFailure(feature, selectedChildName, error)
-        }
+        },
+        onBatchExhausted = { nextSlot -> remoteCameraNextServerSlot = nextSlot }
     )
 
 internal fun MainActivity.createRemoteCameraSessionDiagnostics(): RemoteCameraSessionDiagnostics =
