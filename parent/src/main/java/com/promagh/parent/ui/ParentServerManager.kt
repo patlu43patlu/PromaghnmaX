@@ -134,11 +134,11 @@ internal class ParentServerManager(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(24))
         }
-        body.addView(label("Lima server LiveKit", 22f, ink, true).apply {
+        body.addView(label("15 server LiveKit", 22f, ink, true).apply {
             setPadding(dp(2), dp(8), dp(2), dp(4))
         })
         body.addView(label(
-            "Promagh memilih server aktif secara otomatis berdasarkan urutan 01 sampai 05. Jika koneksi server gagal, sistem mencoba server berikutnya.",
+            "Promagh mencoba server secara berkelompok: 01–03, 04–06, dan seterusnya. Jika satu kelompok gagal, tekan Coba lagi untuk melanjutkan ke kelompok berikutnya.",
             14f, muted, false
         ).apply { setPadding(dp(2), 0, dp(2), dp(14)) })
         body.addView(label(
@@ -163,7 +163,7 @@ internal class ParentServerManager(
                 textAlignment = View.TEXT_ALIGNMENT_VIEW_END
             })
             addView(header, matchWrap())
-            for (slot in 1..5) {
+            for (slot in 1..15) {
                 val row = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -197,7 +197,7 @@ internal class ParentServerManager(
                     marginStart = dp(8)
                 })
                 addView(row, matchWrap())
-                if (slot < 5) {
+                if (slot < 15) {
                     addView(View(context).apply {
                         setBackgroundColor(Color.rgb(229, 238, 248))
                     }, LinearLayout.LayoutParams(-1, dp(1)).apply {
