@@ -115,7 +115,7 @@ internal class ParentNotificationReaderPage(
             setSingleLine(true)
             setTextColor(ink)
             setHintTextColor(muted)
-            background = rounded(Color.rgb(235, 237, 243), dp(12))
+            background = rounded(Color.rgb(235, 237, 243), dp(10))
             setPadding(dp(15), dp(2), dp(15), dp(2))
             setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_search, 0, 0, 0)
             compoundDrawablePadding = dp(8)
@@ -245,7 +245,7 @@ internal class ParentNotificationReaderPage(
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(13), dp(10), dp(13), dp(10))
-                background = rounded(Color.rgb(255, 240, 242), dp(16))
+                background = rounded(Color.rgb(255, 240, 242), dp(8))
             }
             selectionBar.addView(label("${selectedNotificationIds.size} dipilih", 14f, Color.rgb(151, 65, 78), true),
                 LinearLayout.LayoutParams(0, -2, 1f))
@@ -337,7 +337,7 @@ internal class ParentNotificationReaderPage(
                         setPadding(dp(11), dp(10), dp(12), dp(10))
                         background = rounded(
                             if (selected) Color.rgb(252, 228, 231) else Color.WHITE,
-                            dp(10)
+                            dp(8)
                         )
                         setOnClickListener {
                             if (selectionMode) {
@@ -604,7 +604,7 @@ internal class ParentNotificationReaderPage(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(15), dp(14), dp(15))
-            background = rounded(Color.WHITE, dp(10))
+            background = rounded(Color.WHITE, dp(8))
         }
         val masterText = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -638,7 +638,7 @@ internal class ParentNotificationReaderPage(
 
         val appCard = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(Color.WHITE, dp(12))
+            background = rounded(Color.WHITE, dp(8))
             setPadding(dp(14), dp(5), dp(14), dp(5))
         }
         val appSwitches = linkedMapOf<String, Switch>()
