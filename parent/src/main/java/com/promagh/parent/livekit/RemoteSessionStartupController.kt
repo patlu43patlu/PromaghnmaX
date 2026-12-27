@@ -135,7 +135,8 @@ internal class RemoteSessionStartupController(
     }
 
     private companion object {
-        const val CAMERA_SLOT_RESPONSE_TIMEOUT_MS = 10_000L
+        const val CAMERA_SLOT_CONNECT_TIMEOUT_MS = 10_000L
+        const val CAMERA_CHILD_RESPONSE_TIMEOUT_MS = 10_000L
         const val CHILD_PARTICIPANT_POLL_MS = 250L
     }
 
