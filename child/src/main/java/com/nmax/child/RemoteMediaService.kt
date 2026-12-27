@@ -88,6 +88,7 @@ class RemoteMediaService : LifecycleService() {
     private var currentServerSlot = 0
     private var pendingCameraPosition: CameraPosition? = null
     private var connectJob: Job? = null
+    private var connectingSlot = 0
     private var cameraSwitchJob: Job? = null
     private var pendingCameraSwitches = 0
     private var commandListener: ListenerRegistration? = null
@@ -431,6 +432,9 @@ class RemoteMediaService : LifecycleService() {
         }
         // Promagh selects the server; nmaX must join that exact slot.
         CameraDiagnostics.record(this@RemoteMediaService, "SESSION_START_REQUESTED", "serverSlot=$preferredServerSlot")
+        // A duplicate START for the slot already being joined must not restart it.
+        if (connectJob?.isActive == true && connectingSlot == preferredServerSlot) return
+        connectingSlot = preferredServerSlot
         if (room != null) {
             if (preferredServerSlot > 0 && currentServerSlot != preferredServerSlot) {
                 disconnectRoom()
@@ -603,7 +607,7 @@ class RemoteMediaService : LifecycleService() {
                 disconnectRoom()
                 updateNotification("Sesi tidak dapat dimulai pada kelompok Server ${preferredServerSlot.coerceIn(1, 15)}–${minOf(preferredServerSlot.coerceIn(1, 15) + 2, 15)}: " + (error.localizedMessage ?: "periksa izin dan koneksi"))
             } finally {
-                connectJob = null
+                if (connectJob === coroutineContext[Job]) connectJob = null
             }
         }
     }
