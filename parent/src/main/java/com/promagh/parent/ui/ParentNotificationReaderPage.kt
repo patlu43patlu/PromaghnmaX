@@ -534,14 +534,42 @@ internal class ParentNotificationReaderPage(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), dp(16))
         }
-        detail.addView(label(app, 13f, blue, true))
-        if (timeText.isNotBlank()) detail.addView(label(timeText, 11f, muted, false)
-            .apply { setPadding(0, dp(4), 0, dp(12)) })
-        detail.addView(label(body.ifBlank { "Notifikasi ini tidak menyertakan isi pesan." }, 15f, ink, false)
-            .apply {
-                setTextIsSelectable(true)
-                setLineSpacing(dp(3).toFloat(), 1f)
-            })
+        val metadata = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(2), 0, dp(12))
+        }
+        metadata.addView(label("APLIKASI", 9f, muted, true))
+        metadata.addView(label(app, 13f, blue, true).apply {
+            setPadding(0, dp(3), 0, 0)
+        })
+        if (timeText.isNotBlank()) metadata.addView(label(timeText, 11f, muted, false).apply {
+            setPadding(0, dp(4), 0, 0)
+        })
+        detail.addView(metadata)
+
+        val separator = View(activity).apply {
+            setBackgroundColor(Color.rgb(229, 233, 241))
+        }
+        detail.addView(separator, LinearLayout.LayoutParams(-1, dp(1)).apply {
+            bottomMargin = dp(13)
+        })
+
+        detail.addView(label("ISI PESAN", 10f, muted, true).apply {
+            setPadding(0, 0, 0, dp(7))
+        })
+        val messageCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(Color.rgb(242, 245, 250), dp(8))
+        }
+        messageCard.addView(label(
+            body.ifBlank { "Notifikasi ini tidak menyertakan isi pesan." },
+            14f, ink, false
+        ).apply {
+            setTextIsSelectable(true)
+            setLineSpacing(dp(3).toFloat(), 1f)
+        })
+        detail.addView(messageCard, LinearLayout.LayoutParams(-1, -2))
         // Short notifications use only the space they need; long messages remain scrollable.
         val scroll = object : ScrollView(activity) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
