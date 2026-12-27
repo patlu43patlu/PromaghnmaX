@@ -289,8 +289,27 @@ internal class ParentServerManager(
         form.addView(urlInput, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(9) })
         form.addView(keyInput, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(9) })
         form.addView(secretContainer, LinearLayout.LayoutParams(-1, dp(50)))
+        lateinit var dialog: AlertDialog
+        lateinit var testButton: View
+        // Menguji konfigurasi yang sudah tersimpan, bukan isian di form.
+        testButton = button("Uji koneksi") {
+            testButton.isEnabled = false
+            testButton.alpha = 0.5f
+            val saveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            saveButton.isEnabled = false
+            toast("Menguji koneksi Server ${slot.toString().padStart(2, '0')}…")
+            scope.launch {
+                val probe = RemoteServerProbe.probe(context, slot)
+                toast(probe.message)
+                testButton.isEnabled = true
+                testButton.alpha = 1f
+                saveButton.isEnabled = true
+                if (probe.outcome != RemoteServerProbe.Outcome.FAILED) refreshNow()
+            }
+        }
+        form.addView(testButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
-        val dialog = AlertDialog.Builder(context)
+        dialog = AlertDialog.Builder(context)
             .setTitle("Konfigurasi Server ${slot.toString().padStart(2, '0')}")
             .setView(form)
             .setNeutralButton("Reset penanda kuota", null)
@@ -325,6 +344,7 @@ internal class ParentServerManager(
                 }
                 val saveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                 saveButton.isEnabled = false
+                testButton.isEnabled = false
                 saveButton.text = "Menyimpan…"
                 scope.launch {
                     try {
@@ -343,6 +363,7 @@ internal class ParentServerManager(
                         refreshNow()
                     } catch (error: Exception) {
                         saveButton.isEnabled = true
+                        testButton.isEnabled = true
                         saveButton.text = "Simpan"
                         toast(error.localizedMessage ?: "Gagal menyimpan konfigurasi server.")
                     }
