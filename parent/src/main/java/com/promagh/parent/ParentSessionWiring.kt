@@ -219,7 +219,7 @@ internal fun MainActivity.createRemoteCameraPageController(): RemoteCameraPageCo
         clearLivePage = { remoteCameraLivePage = null },
         updateStatusBar = { color, darkIcons -> updateStatusBar(color, darkIcons) },
         onFirstFrameTimeout = {
-            CameraDiagnostics.record(this, "PARENT_CAMERA_FIRST_FRAME_TIMEOUT", "tidak ada frame video setelah 20 detik; sesi dihentikan")
+            CameraDiagnostics.record(this, "PARENT_CAMERA_FIRST_FRAME_TIMEOUT", "tidak ada frame video setelah 10 detik; lanjut ke kelompok server berikutnya")
             remoteConnectJob?.cancel()
             remoteConnectJob = null
             remoteRoom?.disconnect()
