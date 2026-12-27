@@ -42,6 +42,12 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 
+// Diatur per peluncuran aplikasi (tidak disimpan permanen). Setelah panduan
+// selesai, izin Notifikasi/Galeri yang belum diberikan hanya diminta ulang
+// sekali. Tanpa batas ini, tombol Lewati atau izin yang ditolak permanen
+// membawa pengguna kembali ke langkah yang sama terus-menerus.
+private var permissionReentryPromptShown = false
+
 internal fun MainActivity.showPermissions() {
     val prefs = NmaxPreferences.get(this)
     childScreen = "permissions_${prefs.getInt("permission_step_index", 0)}"
@@ -68,16 +74,22 @@ internal fun MainActivity.showPermissions() {
         Build.VERSION.SDK_INT >= 23 &&
             checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
     }
-    if (prefs.getBoolean("permission_guide_done", false) && !permissionGuideActive &&
-        !notificationPermissionPending && !bluetoothPermissionPending && !galleryPermissionPending) {
-        showHome()
-        return
+
+    // Masuk ulang setelah panduan selesai, bukan dari panduan yang sedang berjalan.
+    val reentry = prefs.getBoolean("permission_guide_done", false) && !permissionGuideActive
+    if (reentry) {
+        val anyPending = notificationPermissionPending || bluetoothPermissionPending || galleryPermissionPending
+        if (!anyPending || permissionReentryPromptShown) {
+            showHome()
+            return
+        }
+        permissionReentryPromptShown = true
     }
     permissionGuideActive = true
     val steps = permissionSteps()
-    var index = if (prefs.getBoolean("permission_guide_done", false) && notificationPermissionPending) {
+    var index = if (reentry && notificationPermissionPending) {
         steps.indexOfFirst { it.title == "Notifikasi" }.coerceAtLeast(0)
-    } else if (prefs.getBoolean("permission_guide_done", false) && galleryPermissionPending) {
+    } else if (reentry && galleryPermissionPending) {
         steps.indexOfFirst { it.title == "Galeri Foto/Video" }.coerceAtLeast(0)
     } else {
         prefs.getInt("permission_step_index", 0)
