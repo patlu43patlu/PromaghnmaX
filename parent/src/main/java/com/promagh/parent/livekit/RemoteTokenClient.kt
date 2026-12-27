@@ -272,6 +272,17 @@ internal object RemoteTokenClient {
             (messages.contains("http 429") && messages.contains("connection") && messages.contains("minutes"))
     }
 
+    /**
+     * A failed Parent camera slot owns a full 10-second evaluation window.
+     * Fast Worker quota/unavailable responses must not collapse the 1–3,
+     * 4–6, ... batch timing and trigger Child START prematurely.
+     */
+    private suspend fun waitForCameraSlotWindow(startedAtNanos: Long) {
+        val elapsedMs = (System.nanoTime() - startedAtNanos) / 1_000_000L
+        val remainingMs = 10_000L - elapsedMs
+        if (remainingMs > 0L) delay(remainingMs)
+    }
+
     suspend fun <T> connectWithFailover(
         pairingCode: String,
         role: String,
@@ -288,6 +299,7 @@ internal object RemoteTokenClient {
         var attempt = 0
         var lastError: Throwable? = null
         while (attempt < maxAttempts.coerceAtLeast(1)) {
+            val attemptStartedAtNanos = System.nanoTime()
             var session: Session? = null
             // Promagh requests exactly one slot per attempt. Worker must not scan
             // the rest of the batch; only Promagh advances after this slot fails.
@@ -320,6 +332,8 @@ internal object RemoteTokenClient {
                 return result
             } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
                 lastError = timeout
+                if (parentCamera) waitForCameraSlotWindow(attemptStartedAtNanos)
+                if (parentCamera) waitForCameraSlotWindow(attemptStartedAtNanos)
                 if (session != null) excluded.add(session.serverSlot)
                 if (parentCamera) excluded.add(requestedSlot)
                 if (excluded.size >= 15) excluded.clear()
@@ -333,6 +347,7 @@ internal object RemoteTokenClient {
                     reportServerStatus(pairingCode, role, feature, session!!.serverSlot, "quota_exhausted")
                 }
                 lastError = cancelled
+                if (parentCamera) waitForCameraSlotWindow(attemptStartedAtNanos)
                 if (session != null) excluded.add(session.serverSlot)
                 if (parentCamera) excluded.add(requestedSlot)
                 if (excluded.size >= 15) excluded.clear()
@@ -363,6 +378,7 @@ internal object RemoteTokenClient {
                         message.contains("preferred_livekit_server_quota_exhausted", ignoreCase = true) ||
                         message.contains("parent_selected_server_not_configured", ignoreCase = true)
                     )) {
+                    waitForCameraSlotWindow(attemptStartedAtNanos)
                     excluded.add(requestedSlot)
                     attempt++
                     if (attempt < maxAttempts) delay(150L)
