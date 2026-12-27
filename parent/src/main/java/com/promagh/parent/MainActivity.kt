@@ -207,6 +207,8 @@ class MainActivity : Activity() {
     internal var remotePageOpen = false
     internal var remoteActiveFeature = "camera"
     internal var remoteSessionCode: String? = null
+    internal var remoteCameraNextServerSlot: Int = 1
+    internal var remoteCameraRetryBatchPending: Boolean = false
     internal var remoteAudioButton: Button? = null
     internal var remoteFlashButton: Button? = null
     internal var remoteMediaPageOpen = false
