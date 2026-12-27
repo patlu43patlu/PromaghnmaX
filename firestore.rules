@@ -157,7 +157,7 @@ service cloud.firestore {
           && resource.data.status == 'connected'
           && changed.hasOnly([
             'remoteCameraCommand','remoteCameraCommandAt','remoteCameraServerSlot',
-            'remoteAudioCommand','remoteAudioCommandAt',
+            'remoteCameraSessionId','remoteAudioCommand','remoteAudioCommandAt',
             'remoteAudioSessionCommand','remoteAudioSessionCommandAt',
             'remoteCameraResolutionCommand','remoteCameraResolutionCommandAt',
             'remoteScreenCommand','remoteScreenCommandAt',
@@ -178,6 +178,11 @@ service cloud.firestore {
               && request.resource.data.remoteCameraCommand in [
                 'start','stop','switch_camera','flash_on','flash_off'
               ]
+            ))
+          && (!changed.hasAny(['remoteCameraSessionId'])
+            || (
+              request.resource.data.remoteCameraSessionId is string
+              && request.resource.data.remoteCameraSessionId.size() == 36
             ))
           && (!changed.hasAny(['remoteCameraServerSlot'])
             || (
@@ -705,9 +710,6 @@ service cloud.firestore {
           && resource.data.status == 'connected'
           && resource.data.childUid == request.auth.uid
           && changed.hasAll([
-            'remoteCameraConnectionSessionId',
-            'remoteCameraConnectionServerSlot',
-            'remoteCameraConnectionRoom',
             'remoteCameraConnectionStatus',
             'remoteCameraConnectionStatusAt'
           ])
