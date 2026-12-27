@@ -292,10 +292,28 @@ internal class ParentServerManager(
         val dialog = AlertDialog.Builder(context)
             .setTitle("Konfigurasi Server ${slot.toString().padStart(2, '0')}")
             .setView(form)
+            .setNeutralButton("Reset penanda kuota", null)
             .setNegativeButton("Batal", null)
             .setPositiveButton("Simpan", null)
             .create()
         dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val resetButton = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+                resetButton.isEnabled = false
+                resetButton.text = "Mereset…"
+                scope.launch {
+                    try {
+                        RemoteTokenClient.resetServerStatus(slot)
+                        toast("Penanda kuota Server ${slot.toString().padStart(2, '0')} direset. Server akan diuji kembali saat koneksi berikutnya.")
+                        dialog.dismiss()
+                        refreshNow()
+                    } catch (error: Exception) {
+                        resetButton.isEnabled = true
+                        resetButton.text = "Reset penanda kuota"
+                        toast(error.localizedMessage ?: "Gagal mereset status server.")
+                    }
+                }
+            }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val urlValue = urlInput.text.toString().trim()
                 val keyValue = keyInput.text.toString().trim()
