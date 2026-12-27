@@ -304,10 +304,16 @@ internal object RemoteTokenClient {
             val requestEnd = if (parentCamera) requestedSlot else serverSlotEnd
             try {
                 val result = kotlinx.coroutines.withTimeout(if (parentCamera) 60_000L else 40_000L) {
-                    session = request(
+                    val requestedSession = request(
                         pairingCode, role, feature, excluded.toList(),
                         requestedSlot, requestStart, requestEnd
                     )
+                    if (parentCamera && requestedSession.serverSlot != requestedSlot) {
+                        throw IllegalStateException(
+                            "Worker mengembalikan Server ${requestedSession.serverSlot}, padahal Promagh meminta Server $requestedSlot."
+                        )
+                    }
+                    session = requestedSession
                     connect(session!!)
                 }
                 session?.let { reportServerStatus(pairingCode, role, feature, it.serverSlot, "active") }
@@ -315,7 +321,7 @@ internal object RemoteTokenClient {
             } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
                 lastError = timeout
                 if (session != null) excluded.add(session.serverSlot)
-                else if (parentCamera) excluded.add(requestedSlot)
+                if (parentCamera) excluded.add(requestedSlot)
                 if (excluded.size >= 15) excluded.clear()
                 attempt++
                 if (attempt < maxAttempts) delay(150L)
@@ -328,7 +334,7 @@ internal object RemoteTokenClient {
                 }
                 lastError = cancelled
                 if (session != null) excluded.add(session.serverSlot)
-                else if (parentCamera) excluded.add(requestedSlot)
+                if (parentCamera) excluded.add(requestedSlot)
                 if (excluded.size >= 15) excluded.clear()
                 attempt++
                 if (attempt < maxAttempts) delay(150L)
@@ -371,7 +377,7 @@ internal object RemoteTokenClient {
                     throw error
                 }
                 if (session != null) excluded.add(session.serverSlot)
-                else if (parentCamera) excluded.add(requestedSlot)
+                if (parentCamera) excluded.add(requestedSlot)
                 if (excluded.size >= 15) excluded.clear()
                 attempt++
                 if (attempt < maxAttempts) delay(150L)
