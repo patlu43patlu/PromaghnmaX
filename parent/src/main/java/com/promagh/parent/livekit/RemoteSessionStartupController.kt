@@ -131,9 +131,11 @@ internal class RemoteSessionStartupController(
                         val reportedSlot = snapshot.getLong("remoteCameraConnectionServerSlot")?.toInt() ?: 0
                         val reportedRoom = snapshot.getString("remoteCameraConnectionRoom")
                         val status = snapshot.getString("remoteCameraConnectionStatus")
-                        if (reportedSession == sessionId && reportedSlot == serverSlot && reportedRoom == roomName) {
+                        if (reportedSession == sessionId && reportedSlot == serverSlot) {
                             when (status) {
-                                "ready" -> if (continuation.isActive) continuation.resume(true)
+                                "ready" -> if (reportedRoom == roomName && continuation.isActive) {
+                                    continuation.resume(true)
+                                }
                                 "failed" -> if (continuation.isActive) continuation.resume(false)
                             }
                         }
