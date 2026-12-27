@@ -513,7 +513,7 @@ service cloud.firestore {
             || (
               request.resource.data.remoteCameraServerSlot is int
               && request.resource.data.remoteCameraServerSlot >= 1
-              && request.resource.data.remoteCameraServerSlot <= 2
+              && request.resource.data.remoteCameraServerSlot <= 15
             )
           )
           && (
