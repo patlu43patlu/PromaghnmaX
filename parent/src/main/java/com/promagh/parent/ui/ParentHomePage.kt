@@ -111,7 +111,7 @@ internal fun renderParentHomePage(
         private val shieldPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(64, 150, 105)
             style = android.graphics.Paint.Style.STROKE
-            strokeWidth = dp(2.4).toFloat()
+            strokeWidth = dp(2).toFloat()
             strokeCap = android.graphics.Paint.Cap.ROUND
             strokeJoin = android.graphics.Paint.Join.ROUND
         }
@@ -182,7 +182,8 @@ internal fun renderParentHomePage(
         rightMargin = dp(4)
     })
     permissionCard.addView(indicator, LinearLayout.LayoutParams(dp(24), dp(38)))
-    activity?.let { parent ->
+    if (activity != null) {
+        val parent = activity
         val code = parent.selectedChildCode
         if (!code.isNullOrBlank()) {
             parent.db.collection("pairingCodes").document(code).get()
