@@ -451,6 +451,7 @@ class RemoteMediaService : LifecycleService() {
                 }
                 val batchStart = preferredServerSlot.coerceIn(1, 15)
                 val batchEnd = minOf(batchStart + 2, 15)
+                val initialCameraPosition = pendingCameraPosition ?: CameraPosition.FRONT
                 val newRoom = RemoteTokenClient.connectWithFailover(
                     pairingCode = code,
                     role = "child",
@@ -505,10 +506,22 @@ class RemoteMediaService : LifecycleService() {
                     try {
                         kotlinx.coroutines.withTimeout(9_000L) {
                             candidateRoom.connect(session.serverUrl, session.participantToken)
+                            room = candidateRoom
+                            candidateRoom.localParticipant.setMicrophoneEnabled(false)
+                            currentCameraResolution = "540p"
+                            CameraDiagnostics.record(
+                                this@RemoteMediaService,
+                                "CAMERA_CAPTURE_START",
+                                "serverSlot=$selectedServerSlot position=$initialCameraPosition resolution=540p"
+                            )
+                            // Treat a server as selected only after nmaX can publish
+                            // its camera track on that same LiveKit room.
+                            publishCameraAtResolution("540p", initialCameraPosition)
                         }
                         CameraDiagnostics.record(this@RemoteMediaService, "LIVEKIT_CONNECTED", "serverSlot=$selectedServerSlot")
                         candidateRoom
                     } catch (error: Throwable) {
+                        if (room === candidateRoom) room = null
                         try { candidateRoom.disconnect() } catch (_: Throwable) {}
                         try { candidateRoom.release() } catch (_: Throwable) {}
                         throw error
@@ -521,11 +534,7 @@ class RemoteMediaService : LifecycleService() {
                 // Lower simulcast layers allow LiveKit to step down to 360p
                 // when the receiver/network cannot sustain the selected quality.
                 currentCameraResolution = "540p"
-                newRoom.localParticipant.setMicrophoneEnabled(false)
-                val initialCameraPosition = pendingCameraPosition ?: CameraPosition.FRONT
                 pendingCameraPosition = null
-                CameraDiagnostics.record(this@RemoteMediaService, "CAMERA_CAPTURE_START", "position=$initialCameraPosition resolution=540p adaptive=true")
-                publishCameraAtResolution("540p", initialCameraPosition)
                 remoteCameraReady = true
                 CameraDiagnostics.record(this@RemoteMediaService, "CAMERA_READY", "video track berhasil dipublikasikan")
                 reportCameraConnectionStatus(
