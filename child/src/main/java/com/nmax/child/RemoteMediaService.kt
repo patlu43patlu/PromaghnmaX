@@ -461,15 +461,17 @@ class RemoteMediaService : LifecycleService() {
                     CameraDiagnostics.record(this@RemoteMediaService, "CAMERAX_PROVIDER_NOT_READY", "Provider kamera belum siap")
                     throw IllegalStateException("Penyedia kamera CameraX belum siap pada perangkat Child.")
                 }
+                val batchStart = preferredServerSlot.coerceIn(1, 15)
+                val batchEnd = minOf(batchStart + 2, 15)
                 val newRoom = RemoteTokenClient.connectWithFailover(
                     pairingCode = code,
                     role = "child",
                     feature = FEATURE_CAMERA,
-                    preferredServerSlot = preferredServerSlot,
-                    maxAttempts = 1,
-                    attemptTimeoutMs = 20_000L,
-                    serverSlotStart = preferredServerSlot.coerceIn(1, 15),
-                    serverSlotEnd = preferredServerSlot.coerceIn(1, 15)
+                    preferredServerSlot = 0,
+                    maxAttempts = 3,
+                    attemptTimeoutMs = 10_000L,
+                    serverSlotStart = batchStart,
+                    serverSlotEnd = batchEnd
                 ) { session ->
                     selectedServerSlot = session.serverSlot
                     selectedRoomName = session.room
@@ -513,7 +515,7 @@ class RemoteMediaService : LifecycleService() {
                         degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
                     )
                     try {
-                        kotlinx.coroutines.withTimeout(25_000L) {
+                        kotlinx.coroutines.withTimeout(9_000L) {
                             candidateRoom.connect(session.serverUrl, session.participantToken)
                         }
                         CameraDiagnostics.record(this@RemoteMediaService, "LIVEKIT_CONNECTED", "serverSlot=$selectedServerSlot")
@@ -590,7 +592,7 @@ class RemoteMediaService : LifecycleService() {
                 )
                 CameraDiagnostics.record(this@RemoteMediaService, "SESSION_START_FAILED", error.localizedMessage ?: error.javaClass.simpleName)
                 disconnectRoom()
-                updateNotification("Sesi tidak dapat dimulai: " + (error.localizedMessage ?: "periksa izin dan koneksi"))
+                updateNotification("Sesi tidak dapat dimulai pada kelompok Server ${preferredServerSlot.coerceIn(1, 15)}–${minOf(preferredServerSlot.coerceIn(1, 15) + 2, 15)}: " + (error.localizedMessage ?: "periksa izin dan koneksi"))
             } finally {
                 connectJob = null
             }
