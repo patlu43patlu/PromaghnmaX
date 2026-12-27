@@ -137,6 +137,7 @@ internal class ParentNotificationReaderPage(
         val scroll = ScrollView(activity).apply {
             isFillViewport = false
             clipToPadding = false
+            isVerticalScrollBarEnabled = false
             setPadding(0, 0, 0, dp(12))
         }
         val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
