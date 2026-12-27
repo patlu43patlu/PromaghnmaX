@@ -66,13 +66,17 @@ internal class ParentServerManager(
                     statusViews.forEach { (slot, view) ->
                         val serverInfo = statuses[slot]
                         urlViews[slot]?.text = serverInfo?.url ?: "Belum ada alamat WSS"
-                        when (serverInfo?.status ?: "inactive") {
+                        when (serverInfo?.status ?: "unknown") {
                             "active" -> {
                                 view.text = "AKTIF"
                                 view.setTextColor(Color.rgb(35, 158, 105))
                             }
-                            "inactive" -> {
-                                view.text = "TIDAK AKTIF"
+                            "quota_exhausted" -> {
+                                view.text = "KUOTA HABIS"
+                                view.setTextColor(Color.rgb(205, 125, 45))
+                            }
+                            "dead" -> {
+                                view.text = "SERVER MATI"
                                 view.setTextColor(Color.rgb(205, 65, 65))
                             }
                             "not_configured" -> {
@@ -80,7 +84,7 @@ internal class ParentServerManager(
                                 view.setTextColor(muted)
                             }
                             else -> {
-                                view.text = "BELUM DIPERIKSA"
+                                view.text = "BELUM DIKETAHUI"
                                 view.setTextColor(muted)
                             }
                         }
@@ -142,7 +146,7 @@ internal class ParentServerManager(
             14f, muted, false
         ).apply { setPadding(dp(2), 0, dp(2), dp(14)) })
         body.addView(label(
-            "Status server diperiksa otomatis setiap 1 menit. Tekan Periksa status sekarang untuk memperbarui.",
+            "Hijau: aktif · Oranye: kuota habis · Merah: server mati · Abu-abu: belum diketahui. Pemeriksaan otomatis setiap 1 menit.",
             13f, muted, false
         ).apply { setPadding(dp(2), 0, dp(2), dp(8)) })
         body.addView(button("Periksa status sekarang") { refreshNow() },
