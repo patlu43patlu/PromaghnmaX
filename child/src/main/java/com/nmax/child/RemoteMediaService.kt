@@ -428,11 +428,22 @@ class RemoteMediaService : LifecycleService() {
         // without disconnecting the LiveKit room or restarting the camera session.
         CameraDiagnostics.record(this@RemoteMediaService, "SESSION_START_REQUESTED", "serverSlot=$preferredServerSlot")
         if (room != null) {
-            CameraDiagnostics.record(this@RemoteMediaService, "SESSION_ALREADY_ACTIVE", "Permintaan start diterima saat sesi aktif")
-            // A repeated START command must not silently change the selected quality.
-            return
+            if (preferredServerSlot > 0 && currentServerSlot != preferredServerSlot) {
+                CameraDiagnostics.record(this@RemoteMediaService, "SESSION_SERVER_CHANGED", "serverSlot=$currentServerSlot -> $preferredServerSlot")
+                disconnectRoom()
+            } else {
+                CameraDiagnostics.record(this@RemoteMediaService, "SESSION_ALREADY_ACTIVE", "Permintaan start diterima saat sesi aktif")
+                return
+            }
         }
-        if (connectJob?.isActive == true) return
+        if (connectJob?.isActive == true) {
+            if (preferredServerSlot > 0 && currentServerSlot != preferredServerSlot) {
+                connectJob?.cancel()
+                disconnectRoom()
+            } else {
+                return
+            }
+        }
         connectJob = scope.launch {
             try {
                 updateNotification("Permintaan Parent diterima. Mengaktifkan kamera. Mikrofon tetap mati.")
@@ -443,7 +454,15 @@ class RemoteMediaService : LifecycleService() {
                     throw IllegalStateException("Penyedia kamera CameraX belum siap pada perangkat Child.")
                 }
                 var selectedServerSlot = 0
-                val newRoom = RemoteTokenClient.connectWithFailover(code, "child", FEATURE_CAMERA, preferredServerSlot) { session ->
+                val newRoom = RemoteTokenClient.connectWithFailover(
+                    pairingCode = code,
+                    role = "child",
+                    feature = FEATURE_CAMERA,
+                    preferredServerSlot = preferredServerSlot,
+                    maxAttempts = 1,
+                    serverSlotStart = preferredServerSlot.coerceIn(1, 15),
+                    serverSlotEnd = preferredServerSlot.coerceIn(1, 15)
+                ) { session ->
                     selectedServerSlot = session.serverSlot
                     CameraDiagnostics.record(this@RemoteMediaService, "LIVEKIT_CONNECTING", "serverSlot=$selectedServerSlot")
                     // The Child is a media sender, not an audio-focus owner. Do not request
