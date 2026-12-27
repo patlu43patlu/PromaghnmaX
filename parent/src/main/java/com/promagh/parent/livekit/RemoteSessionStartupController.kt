@@ -40,7 +40,15 @@ internal class RemoteSessionStartupController(
             try {
                 if (feature == "camera") onConnectionStarted()
                 var selectedServerSlot = 0
-                batchStart = if (feature == "camera") preferredServerSlot().coerceIn(1, 15) else 1
+                // Camera retries always align to fixed groups: 1–3, 4–6, 7–9,
+                // 10–12, and 13–15. A preferred slot inside a group must never
+                // shift that group's boundaries (for example, slot 2 still means 1–3).
+                batchStart = if (feature == "camera") {
+                    val preferred = preferredServerSlot().coerceIn(1, 15)
+                    ((preferred - 1) / 3) * 3 + 1
+                } else {
+                    1
+                }
                 batchEnd = if (feature == "camera") minOf(batchStart + 2, 15) else 15
                 val startCommand = RemoteSessionStartCommand.create(feature)
                 val room = RemoteTokenClient.connectWithFailover(
