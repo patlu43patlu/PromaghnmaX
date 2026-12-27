@@ -52,6 +52,9 @@ internal class RemoteRoomConnectionController(
         val candidateRoom = LiveKit.create(context)
         try {
             setRoom(candidateRoom)
+            // The same renderer is reused across failover attempts, so drop any
+            // EGL state left by an earlier room before initializing it again.
+            renderer.release()
             candidateRoom.initVideoRenderer(renderer)
             initializeScreenScaling(renderer)
             setEventJob(scope.launch {

@@ -8,7 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Coordinates the complete Parent startup handoff: token failover, Child command,
@@ -50,32 +50,58 @@ internal class RemoteSessionStartupController(
                     1
                 }
                 batchEnd = if (feature == "camera") minOf(batchStart + 2, 15) else 15
-                val startCommand = RemoteSessionStartCommand.create(feature)
-                val room = RemoteTokenClient.connectWithFailover(
-                    pairingCode = pairingCode,
-                    role = "parent",
-                    feature = feature,
-                    preferredServerSlot = if (feature == "camera") batchStart else preferredServerSlot(),
-                    maxAttempts = if (feature == "camera") 3 else Int.MAX_VALUE,
-                    initialExcludedServerSlots = if (feature == "camera") (1 until batchStart).toList() else emptyList(),
-                    serverSlotStart = if (feature == "camera") batchStart else 1,
-                    serverSlotEnd = batchEnd
-                ) { session ->
-                    selectedServerSlot = session.serverSlot
-                    // For camera, this callback performs only token + Parent room
-                    // connection. Both are covered by one 10-second slot deadline.
-                    // Child START is deliberately sent only after this succeeds.
-                    connectRoom(pairingCode, session, feature, renderer, selectedServerSlot)
-                }
-
+                val room: Room
                 if (feature == "camera") {
-                    startCommand["remoteCameraServerSlot"] = selectedServerSlot
-                    sendStartCommand(pairingCode, startCommand)
-                    withTimeout(CAMERA_CHILD_RESPONSE_TIMEOUT_MS) {
-                        awaitChildParticipant(room)
+                    var connected: Room? = null
+                    // One slot at a time: Parent joins, sends START, then waits for
+                    // the Child. Any of those failing moves on to the next slot.
+                    for (slot in batchStart..batchEnd) {
+                        val candidate = try {
+                            RemoteTokenClient.connectWithFailover(
+                                pairingCode = pairingCode,
+                                role = "parent",
+                                feature = feature,
+                                preferredServerSlot = slot,
+                                maxAttempts = 1,
+                                serverSlotStart = slot,
+                                serverSlotEnd = slot
+                            ) { session ->
+                                connectRoom(pairingCode, session, feature, renderer, slot)
+                            }
+                        } catch (error: IllegalStateException) {
+                            // CancellationException is also an IllegalStateException;
+                            // it lacks this marker and is therefore rethrown.
+                            if (!error.message.orEmpty().contains("livekit_batch_exhausted")) throw error
+                            continue
+                        }
+                        val command = RemoteSessionStartCommand.create(feature)
+                        command["remoteCameraServerSlot"] = slot
+                        sendStartCommand(pairingCode, command)
+                        // withTimeoutOrNull, not withTimeout: a TimeoutCancellationException
+                        // would be swallowed as a normal cancellation below.
+                        val joined = withTimeoutOrNull(CAMERA_CHILD_RESPONSE_TIMEOUT_MS) {
+                            awaitChildParticipant(candidate)
+                            true
+                        } == true
+                        if (joined) {
+                            connected = candidate
+                            selectedServerSlot = slot
+                            break
+                        }
+                        disconnectRoom(candidate)
                     }
+                    room = connected ?: throw IllegalStateException("livekit_batch_exhausted")
                 } else {
-                    sendStartCommand(pairingCode, startCommand)
+                    room = RemoteTokenClient.connectWithFailover(
+                        pairingCode = pairingCode,
+                        role = "parent",
+                        feature = feature,
+                        preferredServerSlot = preferredServerSlot()
+                    ) { session ->
+                        selectedServerSlot = session.serverSlot
+                        connectRoom(pairingCode, session, feature, renderer, selectedServerSlot)
+                    }
+                    sendStartCommand(pairingCode, RemoteSessionStartCommand.create(feature))
                 }
 
                 // Final publication sweep covers a track event racing with startup.
@@ -114,7 +140,6 @@ internal class RemoteSessionStartupController(
     }
 
     private companion object {
-        const val CAMERA_SLOT_CONNECT_TIMEOUT_MS = 10_000L
         const val CAMERA_CHILD_RESPONSE_TIMEOUT_MS = 10_000L
         const val CHILD_PARTICIPANT_POLL_MS = 250L
     }
