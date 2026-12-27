@@ -460,7 +460,7 @@ class RemoteMediaService : LifecycleService() {
                     feature = FEATURE_CAMERA,
                     preferredServerSlot = preferredServerSlot,
                     maxAttempts = 1,
-                    attemptTimeoutMs = 8_000L,
+                    attemptTimeoutMs = 20_000L,
                     serverSlotStart = preferredServerSlot.coerceIn(1, 15),
                     serverSlotEnd = preferredServerSlot.coerceIn(1, 15)
                 ) { session ->
