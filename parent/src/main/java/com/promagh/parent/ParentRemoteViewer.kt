@@ -337,7 +337,6 @@ internal fun MainActivity.openRemoteViewer(feature: String = "camera") {
         remoteCameraLivePage = page
         root.addView(pageContainer, LinearLayout.LayoutParams(-1, -1))
         remoteCameraPageController.showSearchPage("Sedang mencari dan menghubungkan kamera perangkat $selectedChildName…", failed = false)
-        remoteCameraPageController.startSearchTimeout()
     } else {
         remoteCameraPageContainer = null
         remoteCameraLivePage = null
