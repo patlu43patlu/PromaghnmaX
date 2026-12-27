@@ -89,6 +89,7 @@ class RemoteMediaService : LifecycleService() {
     private var pendingCameraPosition: CameraPosition? = null
     private var connectJob: Job? = null
     private var connectingSlot = 0
+    private var cameraZoomRatio = 1f
     private var cameraSwitchJob: Job? = null
     private var pendingCameraSwitches = 0
     private var commandListener: ListenerRegistration? = null
@@ -943,6 +944,8 @@ class RemoteMediaService : LifecycleService() {
         adaptiveExposureTrack = track
         adaptiveExposureSink = sink
         adaptiveExposureCamera = camera
+        // A republished track (resolution change) keeps the requested zoom.
+        applyCameraZoom()
 
         if (!exposureSupported || camera == null || exposureRange == null) return
 
@@ -986,6 +989,15 @@ class RemoteMediaService : LifecycleService() {
                 }
             }
         }
+    }
+
+    /** Zooms the physical camera, limited to what this lens supports. */
+    private fun applyCameraZoom() {
+        val camera = adaptiveExposureCamera ?: return
+        val zoom = camera.cameraInfo.zoomState.value ?: return
+        val ratio = cameraZoomRatio.coerceIn(zoom.minZoomRatio, zoom.maxZoomRatio)
+        camera.cameraControl.setZoomRatio(ratio)
+        CameraDiagnostics.record(this@RemoteMediaService, "CAMERA_ZOOM", "requested=$cameraZoomRatio applied=$ratio")
     }
 
     /** Reports source FPS using the shared frame renderer installed by adaptive exposure. */
@@ -1134,6 +1146,8 @@ class RemoteMediaService : LifecycleService() {
         // Queue rapid requests until LiveKit confirms the previous switch by receiving
         // the first frame from the new camera.
         pendingCameraSwitches++
+        cameraZoomRatio = 1f
+        applyCameraZoom()
         if (cameraSwitchJob?.isActive == true) return
 
         cameraSwitchJob = scope.launch {
@@ -1260,6 +1274,7 @@ class RemoteMediaService : LifecycleService() {
         cameraViewerWaitJob = null
         stopCameraFpsDiagnostics()
         stopAdaptiveExposure()
+        cameraZoomRatio = 1f
         remoteCameraReady = false
         cameraSwitchJob?.cancel()
         cameraSwitchJob = null
@@ -1335,6 +1350,16 @@ class RemoteMediaService : LifecycleService() {
         roomEventsJob = scope.launch {
             targetRoom.events.collect { event ->
                 when (event) {
+                    is RoomEvent.DataReceived -> {
+                        if (event.topic == CAMERA_ZOOM_TOPIC &&
+                            isStandaloneAudioParentIdentity(event.participant?.identity?.value)) {
+                            val ratio = event.data.toString(Charsets.UTF_8).toFloatOrNull()
+                            if (ratio != null && ratio >= 1f && ratio <= 3f) {
+                                cameraZoomRatio = ratio
+                                applyCameraZoom()
+                            }
+                        }
+                    }
                     is RoomEvent.ParticipantDisconnected -> {
                         val disconnectedIdentity = event.participant.identity?.value
                         if (isStandaloneAudioParentIdentity(disconnectedIdentity) &&
@@ -1549,6 +1574,7 @@ class RemoteMediaService : LifecycleService() {
         const val EXTRA_SERVER_SLOT = "com.nmax.child.extra.SERVER_SLOT"
         const val FEATURE_CAMERA = "camera"
         const val FEATURE_AUDIO = "audio"
+        private const val CAMERA_ZOOM_TOPIC = "promagh-camera-zoom"
         private const val CHANNEL_ID = "nmax_remote_media"
         private const val NOTIFICATION_ID = 7430
         private const val RECOVERY_REQUEST_CODE = 7424
