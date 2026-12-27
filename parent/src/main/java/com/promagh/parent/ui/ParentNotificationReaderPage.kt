@@ -18,6 +18,7 @@ import android.widget.LinearLayout
 import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Switch
 import android.widget.Toast
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -537,189 +538,208 @@ internal class ParentNotificationReaderPage(
             Toast.makeText(activity, settingsError ?: "Pengaturan filter masih dimuat.", Toast.LENGTH_SHORT).show()
             return
         }
-        val options = LinearLayout(activity).apply {
+        val code = selectedCode()?.takeIf { it.isNotBlank() } ?: return
+        val page = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(12))
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            setBackgroundColor(Color.rgb(244, 247, 253))
         }
-        val mode = RadioGroup(activity).apply { orientation = RadioGroup.VERTICAL }
-        val allOption = RadioButton(activity).apply {
-            text = "Semua aplikasi"
-            textSize = 14f
-            id = View.generateViewId()
+        val toolbar = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        val selectedOption = RadioButton(activity).apply {
-            text = "Pilih aplikasi tertentu"
-            textSize = 14f
-            id = View.generateViewId()
+        val back = TextView(activity).apply {
+            text = "‹"
+            textSize = 32f
+            setTextColor(blue)
+            gravity = Gravity.CENTER
+            setOnClickListener { dialog.dismiss() }
         }
-        mode.addView(allOption)
-        mode.addView(selectedOption)
-        allOption.isChecked = allAppsEnabled
-        selectedOption.isChecked = !allAppsEnabled
-        options.addView(mode)
+        toolbar.addView(back, LinearLayout.LayoutParams(dp(42), dp(48)))
+        toolbar.addView(label("Pengaturan Notifikasi", 18f, ink, true),
+            LinearLayout.LayoutParams(0, -2, 1f))
+        page.addView(toolbar)
 
-        options.addView(label(
-            "Atur notifikasi aplikasi yang akan dikirim dari nmaX ke Promagh. Pilih semua aplikasi atau tentukan sendiri dari daftar di bawah.",
+        val scroll = ScrollView(activity).apply { clipToPadding = false }
+        val list = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8), 0, dp(10))
+        }
+        scroll.addView(list)
+        page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val masterCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = rounded(Color.WHITE, dp(18))
+        }
+        masterCard.addView(label("Sinkronkan Notifikasi", 15f, ink, true))
+        masterCard.addView(label(
+            "Aktifkan untuk menerima notifikasi dari semua aplikasi yang terpasang di perangkat nmaX.",
             11f, muted, false
-        ).apply { setPadding(0, dp(8), 0, dp(8)) })
+        ).apply { setPadding(0, dp(4), 0, dp(10)) })
+        val master = Switch(activity).apply {
+            text = "Aktifkan semua notifikasi"
+            textSize = 13f
+            setTextColor(ink)
+            isChecked = allAppsEnabled
+            buttonTintList = android.content.res.ColorStateList.valueOf(blue)
+        }
+        masterCard.addView(master)
+        list.addView(masterCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
 
-        val appGrid = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        val checks = linkedMapOf<String, CheckBox>()
-        catalogApps.chunked(4).forEach { rowApps ->
+        list.addView(label("Pengunjung Notifikasi", 15f, ink, true).apply {
+            setPadding(dp(3), dp(8), dp(3), dp(4))
+        })
+        list.addView(label(
+            "Pilih aplikasi yang notifikasinya ingin diteruskan ke Promagh saat sinkronisasi semua aplikasi dimatikan.",
+            11f, muted, false
+        ).apply { setPadding(dp(3), 0, dp(3), dp(9)) })
+
+        val appCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(Color.WHITE, dp(18))
+            setPadding(dp(13), dp(4), dp(13), dp(4))
+        }
+        val appSwitches = linkedMapOf<String, Switch>()
+        catalogApps.forEachIndexed { index, (pkg, app, iconPng) ->
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.TOP
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8), 0, dp(8))
+                alpha = if (master.isChecked) 0.48f else 1f
             }
-            rowApps.forEach { (pkg, app, iconPng) ->
-                val check = CheckBox(activity).apply {
-                    isChecked = enabledByPackage[pkg] == true
-                    isEnabled = true
-                    buttonTintList = android.content.res.ColorStateList.valueOf(blue)
-                    contentDescription = "Pilih $app"
+            val icon = ImageView(activity).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                val bitmap = iconPng?.let { encoded ->
+                    try {
+                        val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    } catch (_: Exception) { null }
                 }
-                checks[pkg] = check
-
-                val tile = LinearLayout(activity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    setPadding(dp(3), dp(8), dp(3), dp(6))
-                    background = rounded(
-                        if (check.isChecked) Color.rgb(232, 242, 255) else Color.TRANSPARENT,
-                        dp(12)
-                    )
-                    isClickable = true
-                    isFocusable = true
+                if (bitmap != null) setImageBitmap(bitmap)
+                else try {
+                    setImageDrawable(activity.packageManager.getApplicationIcon(pkg))
+                } catch (_: Exception) {
+                    setImageResource(android.R.drawable.sym_def_app_icon)
                 }
-                val icon = ImageView(activity).apply {
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    val childIcon = iconPng?.let { encoded ->
-                        try {
-                            val bytes = Base64.decode(encoded, Base64.DEFAULT)
-                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        } catch (_: Exception) {
-                            null
-                        }
-                    }
-                    if (childIcon != null) {
-                        setImageBitmap(childIcon)
-                    } else {
-                        try {
-                            setImageDrawable(activity.packageManager.getApplicationIcon(pkg))
-                        } catch (_: Exception) {
-                            setImageResource(android.R.drawable.sym_def_app_icon)
-                        }
-                    }
-                }
-                tile.addView(icon, LinearLayout.LayoutParams(dp(42), dp(42)))
-                tile.addView(TextView(activity).apply {
-                    text = app
-                    textSize = 10f
-                    setTextColor(ink)
-                    gravity = Gravity.CENTER
-                    maxLines = 2
-                    ellipsize = TextUtils.TruncateAt.END
-                    setPadding(0, dp(4), 0, 0)
-                }, LinearLayout.LayoutParams(-1, dp(34)))
-                tile.addView(check, LinearLayout.LayoutParams(-2, dp(30)).apply {
-                    gravity = Gravity.CENTER
-                })
-                check.setOnCheckedChangeListener { _, checked ->
-                    tile.background = rounded(
-                        if (checked) Color.rgb(232, 242, 255) else Color.TRANSPARENT,
-                        dp(12)
-                    )
-                }
-                tile.setOnClickListener { check.isChecked = !check.isChecked }
-                row.addView(tile, LinearLayout.LayoutParams(0, -2, 1f))
             }
-            repeat(4 - rowApps.size) {
-                row.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
+            row.addView(icon, LinearLayout.LayoutParams(dp(38), dp(38)).apply {
+                rightMargin = dp(12)
+            })
+            row.addView(label(app, 13f, ink, true), LinearLayout.LayoutParams(0, -2, 1f))
+            val toggle = Switch(activity).apply {
+                isChecked = enabledByPackage[pkg] == true
+                isEnabled = !master.isChecked
+                contentDescription = "Aktifkan notifikasi $app"
+                buttonTintList = android.content.res.ColorStateList.valueOf(blue)
             }
-            appGrid.addView(row, LinearLayout.LayoutParams(-1, -2))
+            appSwitches[pkg] = toggle
+            row.addView(toggle)
+            appCard.addView(row)
+            if (index < catalogApps.lastIndex) {
+                val divider = View(activity).apply { setBackgroundColor(Color.rgb(239, 241, 246)) }
+                appCard.addView(divider, LinearLayout.LayoutParams(-1, dp(1)))
+            }
         }
         if (catalogApps.isEmpty()) {
-            appGrid.addView(label(
-                catalogError ?: "Daftar aplikasi belum tersedia dari nmaX.",
+            appCard.addView(label(
+                catalogError ?: if (catalogLoaded) "Tidak ada aplikasi yang tersedia." else "Memuat daftar aplikasi…",
                 12f, muted, false
-            ).apply { setPadding(0, dp(8), 0, dp(8)) })
+            ).apply { setPadding(dp(4), dp(14), dp(4), dp(14)) })
         }
-        val appScroll = ScrollView(activity).apply {
-            isFillViewport = false
-            addView(appGrid)
-        }
-        options.addView(appScroll, LinearLayout.LayoutParams(-1, dp(280)))
-        val updateEnabled = {
-            val enabled = selectedOption.isChecked && catalogApps.isNotEmpty()
-            appScroll.alpha = if (enabled) 1f else 0.45f
-            appScroll.isEnabled = enabled
-            checks.values.forEach { it.isEnabled = enabled }
-        }
-        mode.setOnCheckedChangeListener { _, _ -> updateEnabled() }
-        updateEnabled()
+        list.addView(appCard, LinearLayout.LayoutParams(-1, -2))
 
-        val dialog = AlertDialog.Builder(activity)
-            .setTitle("Pilih aplikasi")
-            .setView(options)
-            .setNegativeButton("Batal", null)
-            .setPositiveButton("Simpan", null)
-            .create()
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val code = selectedCode()
-                if (code.isNullOrBlank()) {
-                    Toast.makeText(activity, "Perangkat nmaX belum dipilih.", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
-                if (selectedOption.isChecked && (catalogError != null || !catalogLoaded || catalogApps.isEmpty())) {
-                    Toast.makeText(activity, "Daftar aplikasi belum tersedia. Pengaturan tidak diubah.", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
-                val stalePackages = if (selectedOption.isChecked) {
-                    enabledByPackage.keys.filter { it !in checks.keys }
-                } else emptyList()
-                if (1 + stalePackages.size + (if (selectedOption.isChecked) checks.size else 0) > 500) {
-                    Toast.makeText(activity, "Daftar pengaturan terlalu besar untuk disimpan sekaligus. Tidak ada perubahan yang diterapkan.", Toast.LENGTH_LONG).show()
-                    return@setOnClickListener
-                }
-                val batch = db.batch()
-                val settings = db.collection("pairingCodes").document(code)
-                    .collection("notificationAppSettings")
-                batch.set(settings.document(ALL_APPS_SETTING_ID), mapOf(
-                    "enabled" to allOption.isChecked,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                ))
-                if (selectedOption.isChecked) {
-                    // Disable stale package entries too, so an old selection cannot remain active.
-                    stalePackages.forEach { pkg ->
-                        batch.set(settings.document(pkg), mapOf(
-                            "enabled" to false,
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        ))
-                    }
-                    checks.forEach { (pkg, check) ->
-                        batch.set(settings.document(pkg), mapOf(
-                            "enabled" to check.isChecked,
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        ))
-                    }
-                }
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
-                batch.commit()
-                    .addOnSuccessListener {
-                        Toast.makeText(activity, "Filter aplikasi berhasil disimpan.", Toast.LENGTH_SHORT).show()
-                        dialog.dismiss()
-                    }
-                    .addOnFailureListener {
-                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
-                        Toast.makeText(activity, "Filter aplikasi gagal disimpan.", Toast.LENGTH_SHORT).show()
-                    }
+        master.setOnCheckedChangeListener { _, checked ->
+            appSwitches.values.forEach { it.isEnabled = !checked }
+            appCard.alpha = if (checked) 0.48f else 1f
+        }
+
+        val footer = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        val cancel = TextView(activity).apply {
+            text = "Batal"
+            gravity = Gravity.CENTER
+            textSize = 14f
+            setTextColor(muted)
+            setPadding(dp(16), dp(13), dp(16), dp(13))
+            setOnClickListener { dialog.dismiss() }
+        }
+        val save = TextView(activity).apply {
+            text = "Simpan"
+            gravity = Gravity.CENTER
+            textSize = 14f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = rounded(blue, dp(15))
+            setPadding(dp(24), dp(13), dp(24), dp(13))
+        }
+        footer.addView(cancel, LinearLayout.LayoutParams(0, -2, 1f))
+        footer.addView(save)
+        page.addView(footer)
+
+        val dialog = AlertDialog.Builder(activity).setView(page).create()
+        // Rebind toolbar/footer actions now that the dialog exists.
+        back.setOnClickListener { dialog.dismiss() }
+        cancel.setOnClickListener { dialog.dismiss() }
+        save.setOnClickListener {
+            if (!master.isChecked && (!catalogLoaded || catalogError != null || catalogApps.isEmpty())) {
+                Toast.makeText(activity, "Daftar aplikasi belum tersedia. Pengaturan tidak diubah.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
             }
+            val stalePackages = if (!master.isChecked) enabledByPackage.keys.filter { old -> appSwitches.keys.none { it == old } } else emptyList()
+            if (1 + stalePackages.size + (if (master.isChecked) 0 else appSwitches.size) > 500) {
+                Toast.makeText(activity, "Daftar pengaturan terlalu besar untuk disimpan sekaligus.", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            val batch = db.batch()
+            val settings = db.collection("pairingCodes").document(code).collection("notificationAppSettings")
+            batch.set(settings.document(ALL_APPS_SETTING_ID), mapOf(
+                "enabled" to master.isChecked,
+                "updatedAt" to FieldValue.serverTimestamp()
+            ))
+            if (!master.isChecked) {
+                stalePackages.forEach { pkg ->
+                    batch.set(settings.document(pkg), mapOf(
+                        "enabled" to false,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ))
+                }
+                appSwitches.forEach { (pkg, toggle) ->
+                    batch.set(settings.document(pkg), mapOf(
+                        "enabled" to toggle.isChecked,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ))
+                }
+            }
+            save.isEnabled = false
+            save.alpha = 0.6f
+            batch.commit()
+                .addOnSuccessListener {
+                    Toast.makeText(activity, "Pengaturan notifikasi berhasil disimpan.", Toast.LENGTH_SHORT).show()
+                    dialog.dismiss()
+                }
+                .addOnFailureListener {
+                    save.isEnabled = true
+                    save.alpha = 1f
+                    Toast.makeText(activity, "Pengaturan gagal disimpan. Periksa koneksi lalu coba lagi.", Toast.LENGTH_LONG).show()
+                }
+        }
+        dialog.setOnShowListener {
+            dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+            dialog.window?.setLayout(
+                (activity.resources.displayMetrics.widthPixels * 0.94f).toInt(),
+                (activity.resources.displayMetrics.heightPixels * 0.90f).toInt()
+            )
         }
         dialog.show()
-        styleHyperOsDialog(dialog)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialog.window?.setLayout(
             (activity.resources.displayMetrics.widthPixels * 0.94f).toInt(),
-            (activity.resources.displayMetrics.heightPixels * 0.86f).toInt()
+            (activity.resources.displayMetrics.heightPixels * 0.90f).toInt()
         )
     }
 
