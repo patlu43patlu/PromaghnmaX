@@ -60,12 +60,11 @@ internal class RemoteSessionStartupController(
                     )
                     if (feature == "camera") {
                         try {
-                            // Treat the slot as usable only when the Child's actual
-                            // camera track is visible in this same Room. If nmaX has
-                            // failed over to another slot, this candidate is rejected
-                            // and Parent's failover advances to the matching slot.
-                            val childVideo = awaitChildVideo(candidateRoom, selectedServerSlot)
-                            onVideoTrack(childVideo, renderer)
+                            // Treat the slot as usable only after the Child participant
+                            // actually joins this same Room. A healthy ListRooms API is
+                            // not enough when the project's participant-minute allowance
+                            // has been exhausted. If nmaX has failed over elsewhere, this
+                            // candidate is rejected and Parent advances to the same slot.
                         } catch (error: Throwable) {
                             disconnectRoom(candidateRoom)
                             throw error
@@ -92,21 +91,26 @@ internal class RemoteSessionStartupController(
             }
         }
 
-    private suspend fun awaitChildVideo(room: Room, serverSlot: Int): VideoTrack {
-        val track = withTimeoutOrNull(CHILD_VIDEO_WAIT_MS) {
+    private suspend fun awaitChildParticipant(room: Room, serverSlot: Int) {
+        val joined = withTimeoutOrNull(CHILD_PARTICIPANT_WAIT_MS) {
             while (true) {
-                subscribePublishedTracks(room)?.let { return@withTimeoutOrNull it }
-                delay(CHILD_VIDEO_POLL_MS)
+                val childJoined = room.remoteParticipants.values.any { participant ->
+                    participant.identity?.value?.startsWith("child-") == true
+                }
+                if (childJoined) return@withTimeoutOrNull true
+                delay(CHILD_PARTICIPANT_POLL_MS)
             }
         }
-        return track ?: throw IllegalStateException(
-            "nmaX tidak memublikasikan kamera pada Server $serverSlot. Mencoba server berikutnya."
-        )
+        if (joined != true) {
+            throw IllegalStateException(
+                "nmaX tidak berhasil bergabung ke Server $serverSlot. Mencoba server berikutnya."
+            )
+        }
     }
 
     private companion object {
-        const val CHILD_VIDEO_WAIT_MS = 45_000L
-        const val CHILD_VIDEO_POLL_MS = 250L
+        const val CHILD_PARTICIPANT_WAIT_MS = 45_000L
+        const val CHILD_PARTICIPANT_POLL_MS = 250L
     }
 
 }
