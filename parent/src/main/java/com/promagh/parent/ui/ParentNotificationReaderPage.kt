@@ -687,13 +687,41 @@ internal class ParentNotificationReaderPage(
         })
         list.addView(masterCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
 
-        list.addView(label("Pilih Aplikasi", 15f, ink, true).apply {
-            setPadding(dp(3), dp(8), dp(3), dp(4))
+        var showingSelectedApps = false
+        val appTabs = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(Color.rgb(232, 236, 244), dp(8))
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+        }
+        val allAppsTab = TextView(activity).apply {
+            text = "Pilih Aplikasi"
+            gravity = Gravity.CENTER
+            textSize = 13f
+            setPadding(dp(8), dp(11), dp(8), dp(11))
+            setOnClickListener {
+                showingSelectedApps = false
+                refreshAppTabs()
+                refreshAppRows()
+            }
+        }
+        val selectedAppsTab = TextView(activity).apply {
+            text = "Aplikasi Terpilih"
+            gravity = Gravity.CENTER
+            textSize = 13f
+            setPadding(dp(8), dp(11), dp(8), dp(11))
+            setOnClickListener {
+                showingSelectedApps = true
+                refreshAppTabs()
+                refreshAppRows()
+            }
+        }
+        appTabs.addView(allAppsTab, LinearLayout.LayoutParams(0, -2, 1f))
+        appTabs.addView(selectedAppsTab, LinearLayout.LayoutParams(0, -2, 1f))
+        list.addView(appTabs, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(7)
+            bottomMargin = dp(10)
         })
-        list.addView(label(
-            "Atur aplikasi mana saja yang notifikasinya ingin diteruskan.",
-            11f, muted, false
-        ).apply { setPadding(dp(3), 0, dp(3), dp(9)) })
 
         val appCard = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -702,6 +730,7 @@ internal class ParentNotificationReaderPage(
         }
         val appSwitches = linkedMapOf<String, Switch>()
         val searchableRows = mutableListOf<Triple<String, LinearLayout, View?>>()
+        val packageByRow = mutableMapOf<View, String>()
         catalogApps.forEachIndexed { index, (pkg, app, iconPng) ->
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -743,6 +772,7 @@ internal class ParentNotificationReaderPage(
                 }
             } else null
             searchableRows.add(Triple(app.lowercase(), row, divider))
+            packageByRow[row] = pkg
         }
         if (catalogApps.isEmpty()) {
             appCard.addView(label(
@@ -752,27 +782,49 @@ internal class ParentNotificationReaderPage(
         }
         list.addView(appCard, LinearLayout.LayoutParams(-1, -2))
 
+        fun refreshAppTabs() {
+            val activeBackground = rounded(Color.WHITE, dp(6))
+            allAppsTab.background = if (!showingSelectedApps) activeBackground else null
+            selectedAppsTab.background = if (showingSelectedApps) activeBackground else null
+            allAppsTab.setTextColor(if (!showingSelectedApps) blue else muted)
+            selectedAppsTab.setTextColor(if (showingSelectedApps) blue else muted)
+            allAppsTab.typeface = if (!showingSelectedApps) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+            selectedAppsTab.typeface = if (showingSelectedApps) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+        }
+        fun refreshAppRows() {
+            val query = appSearch.text?.toString()?.trim()?.lowercase().orEmpty()
+            val matches = searchableRows.map { (name, row, _) ->
+                val selected = appSwitches[packageByRow[row]]?.isChecked == true
+                val tabMatch = !showingSelectedApps || selected
+                tabMatch && (query.isBlank() || name.contains(query))
+            }
+            searchableRows.forEachIndexed { index, (_, row, divider) ->
+                row.visibility = if (matches[index]) View.VISIBLE else View.GONE
+                divider?.visibility = if (matches[index] && matches.drop(index + 1).any { it }) View.VISIBLE else View.GONE
+            }
+            val empty = list.findViewWithTag<TextView>("app_search_empty")
+            val hasMatches = matches.any { it }
+            if (!hasMatches && catalogApps.isNotEmpty()) {
+                if (empty == null) list.addView(label(
+                    if (showingSelectedApps) "Belum ada aplikasi yang dipilih." else "Aplikasi tidak ditemukan.",
+                    12f, muted, false
+                ).apply {
+                    tag = "app_search_empty"
+                    setPadding(dp(4), dp(14), dp(4), dp(14))
+                }, list.indexOfChild(appCard) + 1)
+                else empty.text = if (showingSelectedApps) "Belum ada aplikasi yang dipilih." else "Aplikasi tidak ditemukan."
+            } else if (empty != null) list.removeView(empty)
+        }
+        refreshAppTabs()
         appSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                val query = s?.toString()?.trim()?.lowercase().orEmpty()
-                val matches = searchableRows.map { (name, _, _) -> query.isBlank() || name.contains(query) }
-                searchableRows.forEachIndexed { index, (_, row, divider) ->
-                    row.visibility = if (matches[index]) View.VISIBLE else View.GONE
-                    divider?.visibility = if (matches[index] && matches.drop(index + 1).any { it }) View.VISIBLE else View.GONE
-                }
-                if (catalogApps.isNotEmpty()) {
-                    val empty = list.findViewWithTag<TextView>("app_search_empty")
-                    if (matches.none { it }) {
-                        if (empty == null) list.addView(label("Aplikasi tidak ditemukan.", 12f, muted, false).apply {
-                            tag = "app_search_empty"
-                            setPadding(dp(4), dp(14), dp(4), dp(14))
-                        }, list.indexOfChild(appCard) + 1)
-                    } else if (empty != null) list.removeView(empty)
-                }
-            }
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = refreshAppRows()
             override fun afterTextChanged(s: Editable?) = Unit
         })
+        appSwitches.values.forEach { toggle ->
+            toggle.setOnCheckedChangeListener { _, _ -> refreshAppRows() }
+        }
+        refreshAppRows()
 
         master.setOnCheckedChangeListener { _, checked ->
             appSwitches.values.forEach { it.isEnabled = !checked }
