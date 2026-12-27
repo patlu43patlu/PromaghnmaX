@@ -281,7 +281,8 @@ class MainActivity : Activity() {
     internal var requiredPermissionsPageOpen: Boolean = false
     internal val parentRequiredPermissionsPage by lazy {
         ParentRequiredPermissionsPage(activity = this, db = db, root = root,
-            selectedCode = { selectedChildCode }, dp = ::dp, ink = ink, muted = muted,
+            selectedCode = { selectedChildCode }, selectedName = { selectedChildName },
+            dp = ::dp, ink = ink, muted = muted,
             onClose = {
                 requiredPermissionsPageOpen = false
                 updateStatusBar(page, darkIcons = true, navigationColor = page)
