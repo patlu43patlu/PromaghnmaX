@@ -236,6 +236,6 @@ internal object RemoteTokenClient {
                 delay(minOf(15_000L, 2_000L * attempt.coerceAtMost(7)))
             }
         }
-        throw lastError ?: IllegalStateException("Koneksi remote gagal setelah ${maxAttempts.coerceAtLeast(1)} percobaan.")
+        throw IllegalStateException("livekit_batch_exhausted: Koneksi remote gagal setelah ${maxAttempts.coerceAtLeast(1)} percobaan.", lastError)
     }
 }
