@@ -218,7 +218,13 @@ internal object RemoteTokenClient {
             } catch (error: Throwable) {
                 lastError = error
                 val message = error.localizedMessage.orEmpty()
-                if (message.contains("no_livekit_server_available", ignoreCase = true) || message.contains("preferred_livekit_server_unavailable", ignoreCase = true)) throw error
+                if (message.contains("no_livekit_server_available", ignoreCase = true) ||
+                    message.contains("preferred_livekit_server_unavailable", ignoreCase = true)) {
+                    if (maxAttempts != Int.MAX_VALUE) {
+                        throw IllegalStateException("livekit_batch_exhausted: Tidak ada server aktif dalam kelompok ini.", error)
+                    }
+                    throw error
+                }
                 val workerStatus = Regex("""Worker menolak permintaan \((\d+)\)""")
                     .find(message)?.groupValues?.getOrNull(1)?.toIntOrNull()
                 if (error is IllegalArgumentException ||
@@ -233,7 +239,7 @@ internal object RemoteTokenClient {
                     excluded.clear()
                 }
                 attempt++
-                delay(minOf(15_000L, 2_000L * attempt.coerceAtMost(7)))
+                if (attempt < maxAttempts) delay(150L)
             }
         }
         throw IllegalStateException("livekit_batch_exhausted: Koneksi remote gagal setelah ${maxAttempts.coerceAtLeast(1)} percobaan.", lastError)
