@@ -539,6 +539,7 @@ internal class ParentNotificationReaderPage(
             return
         }
         val code = selectedCode()?.takeIf { it.isNotBlank() } ?: return
+        lateinit var dialog: AlertDialog
         val page = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(12), dp(18), dp(12))
@@ -681,7 +682,7 @@ internal class ParentNotificationReaderPage(
         footer.addView(save)
         page.addView(footer)
 
-        val dialog = AlertDialog.Builder(activity).setView(page).create()
+        dialog = AlertDialog.Builder(activity).setView(page).create()
         // Rebind toolbar/footer actions now that the dialog exists.
         back.setOnClickListener { dialog.dismiss() }
         cancel.setOnClickListener { dialog.dismiss() }
