@@ -177,11 +177,13 @@ internal object RemoteTokenClient {
                 attempt++
                 if (attempt < maxAttempts) delay(150L)
             } catch (cancelled: CancellationException) {
-                lastError = cancelled
                 // LiveKit may surface a failed connection as CancellationException.
                 // Only propagate when the caller's coroutine was actually cancelled.
-                // Otherwise treat it as a server failure and try the next configured slot.
                 if (!currentCoroutineContext().isActive) throw cancelled
+                if (session != null && isExplicitQuotaError(cancelled)) {
+                    reportServerStatus(pairingCode, role, feature, session!!.serverSlot, "quota_exhausted")
+                }
+                lastError = cancelled
                 if (session != null) excluded.add(session.serverSlot)
                 if (excluded.size >= 15) excluded.clear()
                 attempt++
