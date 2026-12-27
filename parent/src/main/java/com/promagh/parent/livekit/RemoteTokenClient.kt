@@ -74,6 +74,34 @@ internal object RemoteTokenClient {
             }
         }
 
+    suspend fun resetServerStatus(slot: Int) = withContext(Dispatchers.IO) {
+        require(slot in 1..15) { "Nomor server tidak valid." }
+        val user = FirebaseAuth.getInstance().currentUser
+            ?: throw IllegalStateException("Pengguna belum masuk ke Promagh.")
+        val idToken = user.getIdToken(false).await().token
+            ?: throw IllegalStateException("Token Firebase tidak tersedia.")
+        val connection = (URL(BuildConfig.REMOTE_TOKEN_ENDPOINT).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 8_000
+            readTimeout = 8_000
+            doOutput = true
+            setRequestProperty("Authorization", "Bearer $idToken")
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        }
+        try {
+            val body = JSONObject().put("action", "reset_server_status").put("slot", slot).toString()
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                val stream = connection.errorStream
+                val response = stream?.use { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).readText() }.orEmpty()
+                throw IllegalStateException("Gagal mengatur ulang status server ($status): $response")
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     suspend fun getServerStatuses(): List<ServerStatus> = withContext(Dispatchers.IO) {
         val user = FirebaseAuth.getInstance().currentUser
             ?: throw IllegalStateException("Pengguna belum masuk ke Promagh.")
