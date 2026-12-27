@@ -98,22 +98,24 @@ internal fun renderParentHomePage(
         if (childCode.isNullOrBlank()) {
             status.text = "Pilih perangkat nmaX untuk memeriksa izinnya."
         } else {
-            activity?.db?.collection("pairingCodes")?.document(childCode)?.get()
-                .addOnSuccessListener { snapshot ->
-                    if (!snapshot.exists()) {
-                        status.text = "Status izin perangkat belum tersedia."
-                    } else {
-                        val enabled = snapshot.getBoolean("accessibilityEnabled") == true
-                        status.text = if (enabled) {
-                            "Aksesibilitas nmaX aktif."
+            activity?.let { parentActivity ->
+                parentActivity.db.collection("pairingCodes").document(childCode).get()
+                    .addOnSuccessListener { snapshot ->
+                        if (!snapshot.exists()) {
+                            status.text = "Status izin perangkat belum tersedia."
                         } else {
-                            "Aksesibilitas nmaX belum diaktifkan."
+                            val enabled = snapshot.getBoolean("accessibilityEnabled") == true
+                            status.text = if (enabled) {
+                                "Aksesibilitas nmaX aktif."
+                            } else {
+                                "Aksesibilitas nmaX belum diaktifkan."
+                            }
                         }
                     }
-                }
-                .addOnFailureListener {
-                    status.text = "Status izin belum dapat diperiksa."
-                }
+                    .addOnFailureListener {
+                        status.text = "Status izin belum dapat diperiksa."
+                    }
+            }
         }
 
         isClickable = true
