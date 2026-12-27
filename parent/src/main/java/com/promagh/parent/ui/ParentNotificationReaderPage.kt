@@ -675,14 +675,7 @@ internal class ParentNotificationReaderPage(
         val masterText = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
         }
-        masterText.addView(label("Sinkronkan Notifikasi", 15f, ink, true))
-        masterText.addView(label(
-            "Teruskan notifikasi dari perangkat nmaX ke Promagh.",
-            11f, muted, false
-        ).apply {
-            setPadding(0, dp(4), dp(4), 0)
-            setLineSpacing(dp(1).toFloat(), 1f)
-        })
+        masterText.addView(label("Pilih Semua Aplikasi", 15f, ink, true))
         masterCard.addView(masterText, LinearLayout.LayoutParams(0, -2, 1f))
         val master = Switch(activity).apply {
             contentDescription = "Sinkronkan semua notifikasi"
