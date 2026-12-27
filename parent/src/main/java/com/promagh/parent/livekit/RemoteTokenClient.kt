@@ -333,7 +333,6 @@ internal object RemoteTokenClient {
             } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
                 lastError = timeout
                 if (parentCamera) waitForCameraSlotWindow(attemptStartedAtNanos)
-                if (parentCamera) waitForCameraSlotWindow(attemptStartedAtNanos)
                 if (session != null) excluded.add(session.serverSlot)
                 if (parentCamera) excluded.add(requestedSlot)
                 if (excluded.size >= 15) excluded.clear()
@@ -384,6 +383,8 @@ internal object RemoteTokenClient {
                     if (attempt < maxAttempts) delay(150L)
                     continue
                 }
+
+                if (parentCamera) waitForCameraSlotWindow(attemptStartedAtNanos)
 
                 if (message.contains("no_livekit_server_available", ignoreCase = true) ||
                     message.contains("preferred_livekit_server_unavailable", ignoreCase = true)) {
