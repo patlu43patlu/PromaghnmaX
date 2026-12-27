@@ -59,10 +59,10 @@ internal class RemoteSessionStartupController(
                         // Promagh sends one exact slot command and owns the 10-second
                         // response window. nmaX never selects or fails over by itself.
                         startCommand["remoteCameraServerSlot"] = selectedServerSlot
+                        sendStartCommand(pairingCode, startCommand)
                         var candidateRoom: Room? = null
                         try {
                             withTimeout(CAMERA_SLOT_RESPONSE_TIMEOUT_MS) {
-                                sendStartCommand(pairingCode, startCommand)
                                 candidateRoom = connectRoom(
                                     pairingCode, session, feature, renderer, selectedServerSlot
                                 )
