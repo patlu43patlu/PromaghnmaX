@@ -601,44 +601,52 @@ internal class ParentNotificationReaderPage(
         page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val masterCard = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = rounded(Color.WHITE, dp(12))
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(15), dp(14), dp(15))
+            background = rounded(Color.WHITE, dp(10))
         }
-        masterCard.addView(label("Sinkronkan Notifikasi", 15f, ink, true))
-        masterCard.addView(label(
-            "Aktifkan untuk menerima notifikasi dari semua aplikasi yang terpasang di perangkat nmaX.",
+        val masterText = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        masterText.addView(label("Sinkronkan Notifikasi", 15f, ink, true))
+        masterText.addView(label(
+            "Teruskan notifikasi dari perangkat nmaX ke Promagh.",
             11f, muted, false
-        ).apply { setPadding(0, dp(4), 0, dp(10)) })
+        ).apply {
+            setPadding(0, dp(4), dp(4), 0)
+            setLineSpacing(dp(1).toFloat(), 1f)
+        })
+        masterCard.addView(masterText, LinearLayout.LayoutParams(0, -2, 1f))
         val master = Switch(activity).apply {
-            text = "Aktifkan semua notifikasi"
-            textSize = 13f
-            setTextColor(ink)
+            contentDescription = "Sinkronkan semua notifikasi"
             isChecked = allAppsEnabled
             buttonTintList = android.content.res.ColorStateList.valueOf(blue)
         }
-        masterCard.addView(master)
+        masterCard.addView(master, LinearLayout.LayoutParams(-2, -2).apply {
+            leftMargin = dp(10)
+        })
         list.addView(masterCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
 
-        list.addView(label("Aplikasi Notifikasi", 15f, ink, true).apply {
+        list.addView(label("Pilih Aplikasi", 15f, ink, true).apply {
             setPadding(dp(3), dp(8), dp(3), dp(4))
         })
         list.addView(label(
-            "Pilih aplikasi yang notifikasinya ingin diteruskan ke Promagh saat sinkronisasi semua aplikasi dimatikan.",
+            "Atur aplikasi mana saja yang notifikasinya ingin diteruskan.",
             11f, muted, false
         ).apply { setPadding(dp(3), 0, dp(3), dp(9)) })
 
         val appCard = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(Color.WHITE, dp(12))
-            setPadding(dp(13), dp(4), dp(13), dp(4))
+            setPadding(dp(14), dp(5), dp(14), dp(5))
         }
         val appSwitches = linkedMapOf<String, Switch>()
         catalogApps.forEachIndexed { index, (pkg, app, iconPng) ->
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(8), 0, dp(8))
+                setPadding(0, dp(10), 0, dp(10))
                 alpha = if (master.isChecked) 0.48f else 1f
             }
             val icon = ImageView(activity).apply {
@@ -656,8 +664,8 @@ internal class ParentNotificationReaderPage(
                     setImageResource(android.R.drawable.sym_def_app_icon)
                 }
             }
-            row.addView(icon, LinearLayout.LayoutParams(dp(38), dp(38)).apply {
-                rightMargin = dp(12)
+            row.addView(icon, LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+                rightMargin = dp(13)
             })
             row.addView(label(app, 13f, ink, true), LinearLayout.LayoutParams(0, -2, 1f))
             val toggle = Switch(activity).apply {
