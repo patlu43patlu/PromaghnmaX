@@ -147,7 +147,7 @@ internal fun renderParentHomePage(
                     currentActivity.toast("Gagal memeriksa status izin. Periksa koneksi perangkat.")
                 }
         }
-        applyPromaghPressFeedback(this)
+        activity?.applyPressFeedback(this)
     }
     card(body) {
         addView(label("Keamanan Konten", 15f, ink, true))
