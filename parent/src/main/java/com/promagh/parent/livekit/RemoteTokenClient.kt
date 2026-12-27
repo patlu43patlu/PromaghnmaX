@@ -239,6 +239,8 @@ internal object RemoteTokenClient {
                 } finally {
                     connection.disconnect()
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 // Reporting must never interrupt an active or failover connection.
             }
