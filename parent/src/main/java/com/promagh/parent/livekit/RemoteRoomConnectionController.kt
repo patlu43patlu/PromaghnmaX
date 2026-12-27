@@ -26,6 +26,20 @@ internal class RemoteRoomConnectionController(
 ) {
     private val eventDispatcher = RemoteRoomEventDispatcher()
 
+    /**
+     * Releases a connected candidate that Parent rejected because the Child
+     * did not publish its camera in the same LiveKit room.
+     */
+    fun discard(candidateRoom: Room) {
+        if (getRoom() === candidateRoom) {
+            getEventJob()?.cancel()
+            setEventJob(null)
+            setRoom(null)
+        }
+        try { candidateRoom.disconnect() } catch (_: Throwable) {}
+        try { candidateRoom.release() } catch (_: Throwable) {}
+    }
+
     suspend fun connect(
         serverUrl: String,
         participantToken: String,
