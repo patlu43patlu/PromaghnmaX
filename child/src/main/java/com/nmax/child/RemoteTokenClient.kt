@@ -139,14 +139,23 @@ internal object RemoteTokenClient {
             .mapNotNull { it.message }
             .joinToString(" ")
             .lowercase()
+        // LiveKit Cloud rejects new WebRTC joins after the Build-plan
+        // participant-minute allowance is exhausted. Its signaling error can
+        // be surfaced by the Android SDK as an exception message rather than
+        // an HTTP response object, so match the documented quota wording.
         return listOf(
+            "connection minutes limit exceeded",
+            "participant minutes limit exceeded",
+            "webrtc participant minutes limit exceeded",
+            "participant-minute allowance exceeded",
             "quota exceeded",
             "quota exhausted",
             "usage limit exceeded",
             "participant limit reached",
             "maximum number of participants",
             "resource exhausted"
-        ).any(messages::contains)
+        ).any(messages::contains) ||
+            (messages.contains("http 429") && messages.contains("connection") && messages.contains("minutes"))
     }
 
     suspend fun <T> connectWithFailover(
