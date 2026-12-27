@@ -52,14 +52,18 @@ internal class ParentServerManager(
     private val handler = Handler(Looper.getMainLooper())
     private var statusViews: Map<Int, TextView> = emptyMap()
     private var urlViews: Map<Int, TextView> = emptyMap()
+    private var testViews: Map<Int, TextView> = emptyMap()
+    private val testingSlots = mutableSetOf<Int>()
 
     private val refreshRunnable = object : Runnable {
         override fun run() {
             if (!isPageOpen()) return
             val task = this
-            statusViews.values.forEach {
-                it.text = "Memeriksa…"
-                it.setTextColor(muted)
+            statusViews.forEach { (slot, view) ->
+                if (slot !in testingSlots) {
+                    view.text = "Memeriksa…"
+                    view.setTextColor(muted)
+                }
             }
             scope.launch {
                 try {
@@ -67,6 +71,9 @@ internal class ParentServerManager(
                     statusViews.forEach { (slot, view) ->
                         val serverInfo = statuses[slot]
                         urlViews[slot]?.text = serverInfo?.url ?: "Belum ada alamat WSS"
+                        testViews[slot]?.visibility =
+                            if (serverInfo == null || serverInfo.status == "not_configured") View.GONE else View.VISIBLE
+                        if (slot in testingSlots) return@forEach
                         when (serverInfo?.status ?: "unknown") {
                             "active" -> {
                                 view.text = "AKTIF"
@@ -91,9 +98,11 @@ internal class ParentServerManager(
                         }
                     }
                 } catch (_: Exception) {
-                    statusViews.values.forEach {
-                        it.text = "GAGAL MEMERIKSA"
-                        it.setTextColor(Color.rgb(205, 125, 45))
+                    statusViews.forEach { (slot, view) ->
+                        if (slot !in testingSlots) {
+                            view.text = "GAGAL MEMERIKSA"
+                            view.setTextColor(Color.rgb(205, 125, 45))
+                        }
                     }
                 }
                 if (isPageOpen()) handler.postDelayed(task, 60_000L)
@@ -155,6 +164,7 @@ internal class ParentServerManager(
 
         val newStatusViews = linkedMapOf<Int, TextView>()
         val newUrlViews = linkedMapOf<Int, TextView>()
+        val newTestViews = linkedMapOf<Int, TextView>()
         card(body) {
             val header = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -198,7 +208,26 @@ internal class ParentServerManager(
                     setPadding(dp(6), 0, 0, 0)
                 }
                 newStatusViews[slot] = status
-                row.addView(status, LinearLayout.LayoutParams(-2, -2).apply {
+                val test = label("Uji", 12f, Color.WHITE, true).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(dp(16), dp(6), dp(16), dp(6))
+                    background = rounded(blue, dp(10), dp(10), dp(10), dp(10), dp(10))
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = "Uji koneksi Server ${slot.toString().padStart(2, '0')}"
+                    visibility = View.GONE
+                    setOnClickListener { testSlot(slot) }
+                }
+                newTestViews[slot] = test
+                val actions = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.END
+                }
+                actions.addView(status, LinearLayout.LayoutParams(-2, -2))
+                actions.addView(test, LinearLayout.LayoutParams(-2, -2).apply {
+                    topMargin = dp(6)
+                })
+                row.addView(actions, LinearLayout.LayoutParams(-2, -2).apply {
                     marginStart = dp(8)
                 })
                 addView(row, matchWrap())
@@ -214,10 +243,44 @@ internal class ParentServerManager(
         }
         statusViews = newStatusViews
         urlViews = newUrlViews
+        testViews = newTestViews
         scroll.addView(body)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         scroll.startAnimation(AnimationUtils.loadAnimation(context, R.anim.soft_enter))
         refreshNow()
+    }
+
+    private fun testSlot(slot: Int) {
+        if (!testingSlots.add(slot)) return
+        statusViews[slot]?.apply {
+            text = "MENGUJI…"
+            setTextColor(muted)
+        }
+        scope.launch {
+            try {
+                val probe = RemoteServerProbe.probe(context, slot)
+                toast(probe.message)
+                // Ambil view terbaru: halaman bisa dibangun ulang selama uji berjalan.
+                statusViews[slot]?.apply {
+                    when (probe.outcome) {
+                        RemoteServerProbe.Outcome.ACTIVE -> {
+                            text = "AKTIF"
+                            setTextColor(Color.rgb(35, 158, 105))
+                        }
+                        RemoteServerProbe.Outcome.QUOTA_EXHAUSTED -> {
+                            text = "KUOTA HABIS"
+                            setTextColor(Color.rgb(205, 125, 45))
+                        }
+                        RemoteServerProbe.Outcome.FAILED -> {
+                            text = "UJI GAGAL"
+                            setTextColor(Color.rgb(205, 65, 65))
+                        }
+                    }
+                }
+            } finally {
+                testingSlots.remove(slot)
+            }
+        }
     }
 
     fun refreshNow() {
@@ -232,6 +295,7 @@ internal class ParentServerManager(
         handler.removeCallbacksAndMessages(null)
         statusViews = emptyMap()
         urlViews = emptyMap()
+        testViews = emptyMap()
     }
 
     private fun showConfigDialog(slot: Int) {
