@@ -279,9 +279,20 @@ internal object RemoteTokenClient {
         var lastError: Throwable? = null
         while (attempt < maxAttempts.coerceAtLeast(1)) {
             var session: Session? = null
+            // Camera startup is Parent-led: after a slot is excluded, the
+            // next attempt must request the next exact slot so nmaX receives
+            // the same selection command. Reusing preferredServerSlot here
+            // would keep asking for the failed server forever.
+            val requestedSlot = if (feature == "camera" && role == "parent") {
+                (preferredServerSlot.coerceAtLeast(serverSlotStart)..serverSlotEnd)
+                    .firstOrNull { it !in excluded }
+                    ?: preferredServerSlot
+            } else {
+                preferredServerSlot
+            }
             try {
                 val result = kotlinx.coroutines.withTimeout(40_000L) {
-                    session = request(pairingCode, role, feature, excluded.toList(), preferredServerSlot, serverSlotStart, serverSlotEnd)
+                    session = request(pairingCode, role, feature, excluded.toList(), requestedSlot, serverSlotStart, serverSlotEnd)
                     connect(session!!)
                 }
                 session?.let { reportServerStatus(pairingCode, role, feature, it.serverSlot, "active") }
@@ -310,6 +321,12 @@ internal object RemoteTokenClient {
                     reportServerStatus(pairingCode, role, feature, session!!.serverSlot, "quota_exhausted")
                 }
                 val message = error.localizedMessage.orEmpty()
+                // Worker rejects a known quota-exhausted slot before issuing a
+                // token, so session is still null. Exclude that exact requested
+                // slot and let the next Parent attempt select the next one.
+                if (message.contains("preferred_livekit_server_quota_exhausted", ignoreCase = true)) {
+                    excluded.add(requestedSlot)
+                }
                 if (message.contains("no_livekit_server_available", ignoreCase = true) ||
                     message.contains("preferred_livekit_server_unavailable", ignoreCase = true)) {
                     if (maxAttempts != Int.MAX_VALUE) {
