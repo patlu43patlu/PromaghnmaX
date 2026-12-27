@@ -105,6 +105,30 @@ internal fun MainActivity.showPermissions() {
     renderPermissionStep(steps, index)
 }
 
+/**
+ * Meminta izin runtime. Jika izin sudah ditolak permanen ("Jangan tanya lagi"),
+ * Android tidak akan menampilkan dialog lagi, sehingga tombol langsung membuka
+ * Info aplikasi nmaX agar izin dapat diaktifkan secara manual.
+ */
+internal fun MainActivity.requestPermissionsOrOpenSettings(permissions: Array<String>, requestCode: Int) {
+    if (permissions.isEmpty()) return
+    val prefs = NmaxPreferences.get(this)
+    val permanentlyDenied = permissions.any { permission ->
+        checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED &&
+            prefs.getBoolean("asked_$permission", false) &&
+            !shouldShowRequestPermissionRationale(permission)
+    }
+    if (permanentlyDenied) {
+        toast("Izin ditolak permanen. Aktifkan izin ini di Info aplikasi nmaX.")
+        openAppSettings()
+        return
+    }
+    val edit = prefs.edit()
+    permissions.forEach { edit.putBoolean("asked_$it", true) }
+    edit.apply()
+    requestPermissions(permissions, requestCode)
+}
+
 internal fun MainActivity.permissionSteps(): List<PermissionStep> {
     val fineLocation = { checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED }
     val coarseLocation = { checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED }
@@ -116,12 +140,12 @@ internal fun MainActivity.permissionSteps(): List<PermissionStep> {
     if (Build.VERSION.SDK_INT >= 33) {
         steps += PermissionStep("Notifikasi", "Agar pemberitahuan nmaX tampil.", "Izinkan",
             { checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED }) {
-            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 5103)
+            requestPermissionsOrOpenSettings(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 5103)
         }
     }
     steps += PermissionStep("Lokasi", "Untuk mengetahui lokasi perangkat.", "Izinkan",
         { fineLocation() || coarseLocation() }) {
-        requestPermissions(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION,
+        requestPermissionsOrOpenSettings(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION,
             android.Manifest.permission.ACCESS_COARSE_LOCATION), 5101)
     }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -133,14 +157,14 @@ internal fun MainActivity.permissionSteps(): List<PermissionStep> {
     }
     steps += PermissionStep("Status operator", "Untuk membaca nama operator seluler.", "Izinkan",
         { checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED }) {
-        requestPermissions(arrayOf(android.Manifest.permission.READ_PHONE_STATE), 5102)
+        requestPermissionsOrOpenSettings(arrayOf(android.Manifest.permission.READ_PHONE_STATE), 5102)
     }
     steps += PermissionStep("Kamera dan mikrofon", "Untuk video dan suara saat diminta Parent.", "Izinkan",
         { camera() && microphone() }) {
         val missing = mutableListOf<String>()
         if (!camera()) missing += android.Manifest.permission.CAMERA
         if (!microphone()) missing += android.Manifest.permission.RECORD_AUDIO
-        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 5104)
+        if (missing.isNotEmpty()) requestPermissionsOrOpenSettings(missing.toTypedArray(), 5104)
     }
     if (Build.VERSION.SDK_INT >= 33) {
         steps += PermissionStep(
@@ -161,7 +185,7 @@ internal fun MainActivity.permissionSteps(): List<PermissionStep> {
                 android.Manifest.permission.READ_MEDIA_VIDEO
             )
             if (Build.VERSION.SDK_INT >= 34) requested += "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
-            requestPermissions(requested.toTypedArray(), 5107)
+            requestPermissionsOrOpenSettings(requested.toTypedArray(), 5107)
         }
     } else {
         steps += PermissionStep(
@@ -170,7 +194,7 @@ internal fun MainActivity.permissionSteps(): List<PermissionStep> {
             "Izinkan",
             { checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED }
         ) {
-            requestPermissions(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), 5107)
+            requestPermissionsOrOpenSettings(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), 5107)
         }
     }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -241,7 +265,7 @@ internal fun MainActivity.permissionSteps(): List<PermissionStep> {
         ) {
             prefs.edit().putBoolean("bluetooth_connect_prompted", true).apply()
             if (checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), 5105)
+                requestPermissionsOrOpenSettings(arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), 5105)
             }
         }
     }
