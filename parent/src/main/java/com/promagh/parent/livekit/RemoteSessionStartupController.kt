@@ -132,7 +132,7 @@ internal class RemoteSessionStartupController(
     }
 
     private companion object {
-        const val CHILD_PARTICIPANT_WAIT_MS = 9_000L
+        const val CHILD_PARTICIPANT_WAIT_MS = 22_000L
         const val CHILD_PARTICIPANT_POLL_MS = 250L
     }
 
