@@ -2,6 +2,7 @@ package com.promagh.parent.ui
 
 import com.promagh.parent.DashboardVectorIcon
 import com.promagh.parent.R
+import com.promagh.parent.livekit.RemoteServerProbe
 import com.promagh.parent.livekit.RemoteTokenClient
 import android.app.Activity
 import android.app.AlertDialog
@@ -51,14 +52,18 @@ internal class ParentServerManager(
     private val handler = Handler(Looper.getMainLooper())
     private var statusViews: Map<Int, TextView> = emptyMap()
     private var urlViews: Map<Int, TextView> = emptyMap()
+    private var testViews: Map<Int, TextView> = emptyMap()
+    private val testingSlots = mutableSetOf<Int>()
 
     private val refreshRunnable = object : Runnable {
         override fun run() {
             if (!isPageOpen()) return
             val task = this
-            statusViews.values.forEach {
-                it.text = "Memeriksa…"
-                it.setTextColor(muted)
+            statusViews.forEach { (slot, view) ->
+                if (slot !in testingSlots) {
+                    view.text = "Memeriksa…"
+                    view.setTextColor(muted)
+                }
             }
             scope.launch {
                 try {
@@ -66,6 +71,9 @@ internal class ParentServerManager(
                     statusViews.forEach { (slot, view) ->
                         val serverInfo = statuses[slot]
                         urlViews[slot]?.text = serverInfo?.url ?: "Belum ada alamat WSS"
+                        testViews[slot]?.visibility =
+                            if (serverInfo == null || serverInfo.status == "not_configured") View.GONE else View.VISIBLE
+                        if (slot in testingSlots) return@forEach
                         when (serverInfo?.status ?: "unknown") {
                             "active" -> {
                                 view.text = "AKTIF"
@@ -90,9 +98,11 @@ internal class ParentServerManager(
                         }
                     }
                 } catch (_: Exception) {
-                    statusViews.values.forEach {
-                        it.text = "GAGAL MEMERIKSA"
-                        it.setTextColor(Color.rgb(205, 125, 45))
+                    statusViews.forEach { (slot, view) ->
+                        if (slot !in testingSlots) {
+                            view.text = "GAGAL MEMERIKSA"
+                            view.setTextColor(Color.rgb(205, 125, 45))
+                        }
                     }
                 }
                 if (isPageOpen()) handler.postDelayed(task, 60_000L)
@@ -154,6 +164,7 @@ internal class ParentServerManager(
 
         val newStatusViews = linkedMapOf<Int, TextView>()
         val newUrlViews = linkedMapOf<Int, TextView>()
+        val newTestViews = linkedMapOf<Int, TextView>()
         card(body) {
             val header = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -197,7 +208,26 @@ internal class ParentServerManager(
                     setPadding(dp(6), 0, 0, 0)
                 }
                 newStatusViews[slot] = status
-                row.addView(status, LinearLayout.LayoutParams(-2, -2).apply {
+                val test = label("Uji", 12f, Color.WHITE, true).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(dp(16), dp(6), dp(16), dp(6))
+                    background = rounded(blue, dp(10), dp(10), dp(10), dp(10), dp(10))
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = "Uji koneksi Server ${slot.toString().padStart(2, '0')}"
+                    visibility = View.GONE
+                    setOnClickListener { testSlot(slot) }
+                }
+                newTestViews[slot] = test
+                val actions = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.END
+                }
+                actions.addView(status, LinearLayout.LayoutParams(-2, -2))
+                actions.addView(test, LinearLayout.LayoutParams(-2, -2).apply {
+                    topMargin = dp(6)
+                })
+                row.addView(actions, LinearLayout.LayoutParams(-2, -2).apply {
                     marginStart = dp(8)
                 })
                 addView(row, matchWrap())
@@ -213,10 +243,44 @@ internal class ParentServerManager(
         }
         statusViews = newStatusViews
         urlViews = newUrlViews
+        testViews = newTestViews
         scroll.addView(body)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         scroll.startAnimation(AnimationUtils.loadAnimation(context, R.anim.soft_enter))
         refreshNow()
+    }
+
+    private fun testSlot(slot: Int) {
+        if (!testingSlots.add(slot)) return
+        statusViews[slot]?.apply {
+            text = "MENGUJI…"
+            setTextColor(muted)
+        }
+        scope.launch {
+            try {
+                val probe = RemoteServerProbe.probe(context, slot)
+                toast(probe.message)
+                // Ambil view terbaru: halaman bisa dibangun ulang selama uji berjalan.
+                statusViews[slot]?.apply {
+                    when (probe.outcome) {
+                        RemoteServerProbe.Outcome.ACTIVE -> {
+                            text = "AKTIF"
+                            setTextColor(Color.rgb(35, 158, 105))
+                        }
+                        RemoteServerProbe.Outcome.QUOTA_EXHAUSTED -> {
+                            text = "KUOTA HABIS"
+                            setTextColor(Color.rgb(205, 125, 45))
+                        }
+                        RemoteServerProbe.Outcome.FAILED -> {
+                            text = "UJI GAGAL"
+                            setTextColor(Color.rgb(205, 65, 65))
+                        }
+                    }
+                }
+            } finally {
+                testingSlots.remove(slot)
+            }
+        }
     }
 
     fun refreshNow() {
@@ -231,6 +295,7 @@ internal class ParentServerManager(
         handler.removeCallbacksAndMessages(null)
         statusViews = emptyMap()
         urlViews = emptyMap()
+        testViews = emptyMap()
     }
 
     private fun showConfigDialog(slot: Int) {
@@ -282,14 +347,33 @@ internal class ParentServerManager(
                 FrameLayout.LayoutParams(dp(58), -1, Gravity.END or Gravity.CENTER_VERTICAL))
         }
         form.addView(label(
-            "Masukkan URL WSS, API Key, dan API Secret dari project LiveKit yang sama. Nilai tersimpan tidak ditampilkan kembali demi keamanan. Menyimpan akan mengganti hanya Server ${slot.toString().padStart(2, '0')}; server lain tetap aman.",
+            "Masukkan URL WSS, API Key, dan API Secret dari project LiveKit yang sama. Nilai tersimpan tidak ditampilkan kembali demi keamanan. Setelah disimpan, server ini langsung diuji koneksinya. Menyimpan akan mengganti hanya Server ${slot.toString().padStart(2, '0')}; server lain tetap aman.",
             13f, muted, false
         ).apply { setPadding(0, 0, 0, dp(12)) })
         form.addView(urlInput, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(9) })
         form.addView(keyInput, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(9) })
         form.addView(secretContainer, LinearLayout.LayoutParams(-1, dp(50)))
+        lateinit var dialog: AlertDialog
+        lateinit var testButton: View
+        // Menguji konfigurasi yang sudah tersimpan, bukan isian di form.
+        testButton = button("Uji koneksi") {
+            testButton.isEnabled = false
+            testButton.alpha = 0.5f
+            val saveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            saveButton.isEnabled = false
+            toast("Menguji koneksi Server ${slot.toString().padStart(2, '0')}…")
+            scope.launch {
+                val probe = RemoteServerProbe.probe(context, slot)
+                toast(probe.message)
+                testButton.isEnabled = true
+                testButton.alpha = 1f
+                saveButton.isEnabled = true
+                if (probe.outcome != RemoteServerProbe.Outcome.FAILED) refreshNow()
+            }
+        }
+        form.addView(testButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
-        val dialog = AlertDialog.Builder(context)
+        dialog = AlertDialog.Builder(context)
             .setTitle("Konfigurasi Server ${slot.toString().padStart(2, '0')}")
             .setView(form)
             .setNeutralButton("Reset penanda kuota", null)
@@ -324,6 +408,7 @@ internal class ParentServerManager(
                 }
                 val saveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                 saveButton.isEnabled = false
+                testButton.isEnabled = false
                 saveButton.text = "Menyimpan…"
                 scope.launch {
                     try {
@@ -334,11 +419,15 @@ internal class ParentServerManager(
                         secretInput.transformationMethod =
                             android.text.method.PasswordTransformationMethod.getInstance()
                         secretToggle.text = "LIHAT"
-                        toast("Konfigurasi Server ${slot.toString().padStart(2, '0')} tersimpan aman.")
+                        toast("Konfigurasi Server ${slot.toString().padStart(2, '0')} tersimpan. Menguji koneksi…")
+                        saveButton.text = "Menguji…"
+                        val probe = RemoteServerProbe.probe(context, slot)
+                        toast(probe.message)
                         dialog.dismiss()
                         refreshNow()
                     } catch (error: Exception) {
                         saveButton.isEnabled = true
+                        testButton.isEnabled = true
                         saveButton.text = "Simpan"
                         toast(error.localizedMessage ?: "Gagal menyimpan konfigurasi server.")
                     }
