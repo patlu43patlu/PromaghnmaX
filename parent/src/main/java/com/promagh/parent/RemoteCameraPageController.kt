@@ -15,7 +15,6 @@ internal class RemoteCameraPageController(
     private val activity: Activity,
     private val searchPage: RemoteCameraSearchPage,
     private val isCameraSessionActive: () -> Boolean,
-    private val isSearchVisible: () -> Boolean,
     private val container: () -> FrameLayout?,
     private val livePage: () -> LinearLayout?,
     private val renderer: () -> TextureViewRenderer?,
@@ -24,6 +23,10 @@ internal class RemoteCameraPageController(
     private val clearLivePage: () -> Unit,
     private val updateStatusBar: (Int, Boolean) -> Unit
 ) {
+
+    // Kept for the shared session-cleanup wiring; no separate frame timer
+    // may advance server slots. Slot failover belongs to RemoteSessionStartupController.
+    fun cancelSearchTimeout() = Unit
 
     fun setScreenAwake(enabled: Boolean) {
         if (enabled) {
