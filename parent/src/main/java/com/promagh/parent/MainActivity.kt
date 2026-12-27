@@ -55,6 +55,7 @@ import com.promagh.parent.ui.renderParentLocationPage
 import com.promagh.parent.ui.renderParentLoginPage
 import com.promagh.parent.ui.renderParentProfilePage
 import com.promagh.parent.ui.ParentNotificationReaderPage
+import com.promagh.parent.ui.ParentRequiredPermissionsPage
 import com.promagh.parent.ui.ParentHeaderViews
 import com.promagh.parent.ui.addHomeShortcutView
 import com.promagh.parent.ui.buildParentBottomNavigation
@@ -277,6 +278,30 @@ class MainActivity : Activity() {
     internal var parentUnreadNotificationCount: Int = 0
     internal var notificationBadgeView: TextView? = null
     internal var notificationReaderPageOpen: Boolean = false
+    internal var requiredPermissionsPageOpen: Boolean = false
+    internal val parentRequiredPermissionsPage by lazy {
+        ParentRequiredPermissionsPage(activity = this, db = db, root = root,
+            selectedCode = { selectedChildCode }, dp = ::dp, ink = ink, muted = muted,
+            onClose = {
+                requiredPermissionsPageOpen = false
+                updateStatusBar(page, darkIcons = true, navigationColor = page)
+                dashboardEntrancePending = true
+                showDashboard()
+            })
+    }
+    internal fun openRequiredPermissionsPage() {
+        if (selectedChildCode.isNullOrBlank()) {
+            toast("Pilih perangkat nmaX terlebih dahulu.")
+            return
+        }
+        if (remotePageOpen || remoteMediaPageOpen) {
+            toast("Tutup halaman sesi aktif sebelum membuka pemeriksaan izin.")
+            return
+        }
+        requiredPermissionsPageOpen = true
+        updateStatusBar(Color.rgb(220, 247, 220), darkIcons = true, navigationColor = Color.WHITE)
+        parentRequiredPermissionsPage.show()
+    }
     internal var notificationUnreadListener: ListenerRegistration? = null
     internal var notificationSettingsListener: ListenerRegistration? = null
     internal val parentNotificationReaderPage by lazy {
@@ -904,6 +929,14 @@ class MainActivity : Activity() {
     internal val parentBackNavigationController: ParentBackNavigationController by lazy { createParentBackNavigationController() }
 
     override fun onBackPressed() {
+        if (requiredPermissionsPageOpen) {
+            parentRequiredPermissionsPage.release()
+            requiredPermissionsPageOpen = false
+            updateStatusBar(page, darkIcons = true, navigationColor = page)
+            dashboardEntrancePending = true
+            showDashboard()
+            return
+        }
         if (!parentBackNavigationController.handle()) super.onBackPressed()
     }
 
@@ -1027,6 +1060,7 @@ class MainActivity : Activity() {
         notificationSettingsListener?.remove()
         notificationSettingsListener = null
         parentNotificationReaderPage.release()
+        parentRequiredPermissionsPage.release()
         super.onDestroy()
     }
 }
