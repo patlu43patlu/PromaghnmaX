@@ -353,6 +353,7 @@ internal fun MainActivity.createRemoteSessionStartupController(): RemoteSessionS
                 }
             )
         },
+        disconnectRoom = { room -> remoteRoomConnectionController.discard(room) },
         subscribePublishedTracks = { room -> remoteRoomTrackSubscription.subscribePublishedTracks(room) },
         onVideoTrack = { track, targetRenderer -> attachRemoteVideoTrack(track, targetRenderer) },
         onWaiting = { feature, serverSlot -> remoteSessionStatusPresenter.showConnectedWaiting(feature, serverSlot) },
