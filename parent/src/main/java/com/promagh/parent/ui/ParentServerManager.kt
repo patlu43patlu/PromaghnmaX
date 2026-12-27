@@ -2,6 +2,7 @@ package com.promagh.parent.ui
 
 import com.promagh.parent.DashboardVectorIcon
 import com.promagh.parent.R
+import com.promagh.parent.livekit.RemoteServerProbe
 import com.promagh.parent.livekit.RemoteTokenClient
 import android.app.Activity
 import android.app.AlertDialog
@@ -282,7 +283,7 @@ internal class ParentServerManager(
                 FrameLayout.LayoutParams(dp(58), -1, Gravity.END or Gravity.CENTER_VERTICAL))
         }
         form.addView(label(
-            "Masukkan URL WSS, API Key, dan API Secret dari project LiveKit yang sama. Nilai tersimpan tidak ditampilkan kembali demi keamanan. Menyimpan akan mengganti hanya Server ${slot.toString().padStart(2, '0')}; server lain tetap aman.",
+            "Masukkan URL WSS, API Key, dan API Secret dari project LiveKit yang sama. Nilai tersimpan tidak ditampilkan kembali demi keamanan. Setelah disimpan, server ini langsung diuji koneksinya. Menyimpan akan mengganti hanya Server ${slot.toString().padStart(2, '0')}; server lain tetap aman.",
             13f, muted, false
         ).apply { setPadding(0, 0, 0, dp(12)) })
         form.addView(urlInput, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(9) })
@@ -334,7 +335,10 @@ internal class ParentServerManager(
                         secretInput.transformationMethod =
                             android.text.method.PasswordTransformationMethod.getInstance()
                         secretToggle.text = "LIHAT"
-                        toast("Konfigurasi Server ${slot.toString().padStart(2, '0')} tersimpan aman.")
+                        toast("Konfigurasi Server ${slot.toString().padStart(2, '0')} tersimpan. Menguji koneksi…")
+                        saveButton.text = "Menguji…"
+                        val probe = RemoteServerProbe.probe(context, slot)
+                        toast(probe.message)
                         dialog.dismiss()
                         refreshNow()
                     } catch (error: Exception) {
