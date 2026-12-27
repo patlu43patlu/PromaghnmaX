@@ -821,9 +821,7 @@ internal class ParentNotificationReaderPage(
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = refreshAppRows()
             override fun afterTextChanged(s: Editable?) = Unit
         })
-        appSwitches.values.forEach { toggle ->
-            toggle.setOnCheckedChangeListener { _, _ -> refreshAppRows() }
-        }
+        // Render the initial selection state; persistence listeners below also refresh this view.
         refreshAppRows()
 
         val settings = db.collection("pairingCodes").document(code).collection("notificationAppSettings")
@@ -858,6 +856,7 @@ internal class ParentNotificationReaderPage(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )).addOnSuccessListener {
                     toggle.isEnabled = !master.isChecked
+                    refreshAppRows()
                     Toast.makeText(activity, "Pengaturan berhasil diperbarui.", Toast.LENGTH_SHORT).show()
                 }.addOnFailureListener {
                     revertingToggle = true
