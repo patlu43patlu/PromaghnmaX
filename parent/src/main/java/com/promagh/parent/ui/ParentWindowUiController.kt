@@ -10,7 +10,12 @@ import com.promagh.parent.R
 internal class ParentWindowUiController(private val activity: Activity) {
     fun updateStatusBar(color: Int, darkIcons: Boolean, navigationColor: Int = color) {
         activity.window.statusBarColor = color
-        activity.window.navigationBarColor = navigationColor
+        // Android versions before O cannot draw dark navigation-bar icons.
+        // Keep a colored bar there so the system's white navigation icons remain visible.
+        val effectiveNavigationColor = if (
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.O && navigationColor == android.graphics.Color.WHITE
+        ) color else navigationColor
+        activity.window.navigationBarColor = effectiveNavigationColor
         var flags = if (darkIcons) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR else 0
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && darkIcons) {
             flags = flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
