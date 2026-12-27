@@ -98,7 +98,7 @@ internal fun renderParentHomePage(
         if (childCode.isNullOrBlank()) {
             status.text = "Pilih perangkat nmaX untuk memeriksa izinnya."
         } else {
-            activity.db.collection("pairingCodes").document(childCode).get()
+            activity?.db?.collection("pairingCodes")?.document(childCode)?.get()
                 .addOnSuccessListener { snapshot ->
                     if (!snapshot.exists()) {
                         status.text = "Status izin perangkat belum tersedia."
