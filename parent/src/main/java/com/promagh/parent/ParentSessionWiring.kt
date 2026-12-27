@@ -223,6 +223,7 @@ internal fun MainActivity.createRemoteCameraPageController(): RemoteCameraPageCo
             remoteConnectJob?.cancel()
             remoteConnectJob = null
             remoteRoom?.disconnect()
+            remoteCameraNextServerSlot = if (remoteCameraNextServerSlot + 3 > 15) 1 else remoteCameraNextServerSlot + 3
         }
     )
 
