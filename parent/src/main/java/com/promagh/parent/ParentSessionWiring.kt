@@ -191,14 +191,20 @@ internal fun MainActivity.createCameraSearchPageRenderer(): RemoteCameraSearchPa
         dp = ::dp,
         rounded = { color, radius -> rounded(color, radius) },
         button = { value, action -> button(value, action) },
-        cancelTimeout = { remoteCameraPageController.cancelSearchTimeout() },
+        buttonLabel = { if (remoteCameraNextServerSlot <= 15) "Coba Lagi" else "Tutup" },
         updateStatusBar = { color, darkIcons -> updateStatusBar(color, darkIcons) },
         onRetry = {
-            CameraDiagnostics.record(this@createCameraSearchPageRenderer, "PARENT_CAMERA_RETRY_TAPPED", "pengguna meminta sesi kamera baru")
-            remoteCameraRetryBatchPending = true
-            closeRemoteRoom()
-            showDashboard()
-            openRemoteViewer("camera")
+            if (remoteCameraNextServerSlot > 15) {
+                remoteCameraRetryBatchPending = false
+                closeRemoteRoom()
+                showDashboard()
+            } else {
+                CameraDiagnostics.record(this@createCameraSearchPageRenderer, "PARENT_CAMERA_RETRY_TAPPED", "melanjutkan ke kelompok server berikutnya")
+                remoteCameraRetryBatchPending = true
+                closeRemoteRoom()
+                showDashboard()
+                openRemoteViewer("camera")
+            }
         },
         onVisibilityChanged = { visible -> remoteCameraSearchVisible = visible }
     )
@@ -206,25 +212,16 @@ internal fun MainActivity.createCameraSearchPageRenderer(): RemoteCameraSearchPa
 internal fun MainActivity.createRemoteCameraPageController(): RemoteCameraPageController =
     RemoteCameraPageController(
         activity = this,
-        handler = remoteFrameHandler,
         searchPage = cameraSearchPageRenderer,
         isCameraSessionActive = { remotePageOpen && remoteActiveFeature == "camera" },
         isSearchVisible = { remoteCameraSearchVisible },
-        isRetryAvailable = { cameraSearchPageRenderer.retryAvailable },
         container = { remoteCameraPageContainer },
         livePage = { remoteCameraLivePage },
         renderer = { remoteRenderer },
         videoTrack = { remoteVideoTrack },
         setSearchVisible = { remoteCameraSearchVisible = it },
         clearLivePage = { remoteCameraLivePage = null },
-        updateStatusBar = { color, darkIcons -> updateStatusBar(color, darkIcons) },
-        onFirstFrameTimeout = {
-            CameraDiagnostics.record(this, "PARENT_CAMERA_FIRST_FRAME_TIMEOUT", "tidak ada frame video setelah 10 detik; lanjut ke kelompok server berikutnya")
-            remoteConnectJob?.cancel()
-            remoteConnectJob = null
-            remoteRoom?.disconnect()
-            remoteCameraNextServerSlot = if (remoteCameraNextServerSlot + 3 > 15) 1 else remoteCameraNextServerSlot + 3
-        }
+        updateStatusBar = { color, darkIcons -> updateStatusBar(color, darkIcons) }
     )
 
 internal fun MainActivity.createRemoteAudioViewerPage(): RemoteAudioViewerPage =
@@ -359,11 +356,9 @@ internal fun MainActivity.createRemoteSessionStartupController(): RemoteSessionS
         subscribePublishedTracks = { room -> remoteRoomTrackSubscription.subscribePublishedTracks(room) },
         onVideoTrack = { track, targetRenderer ->
             attachRemoteVideoTrack(track, targetRenderer)
-            if (remoteActiveFeature == "camera") remoteCameraPageController.startSearchTimeout()
         },
         onWaiting = { feature, serverSlot ->
             remoteSessionStatusPresenter.showConnectedWaiting(feature, serverSlot)
-            if (feature == "camera") remoteCameraPageController.startSearchTimeout()
         },
         onFailure = { feature, error ->
             remoteSessionStatusPresenter.showConnectionFailure(feature, selectedChildName, error)
