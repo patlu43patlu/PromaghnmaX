@@ -236,6 +236,11 @@ class RemoteMediaService : LifecycleService() {
                             "switch_camera" -> switchRemoteCamera()
                             "flash_on" -> setRemoteFlash(true)
                             "flash_off" -> setRemoteFlash(false)
+                            else -> {
+    if (command.startsWith("zoom_")) {
+        command.removePrefix("zoom_").toFloatOrNull()?.let {
+            cameraZoomRatio = it.coerceIn(1f, 3f)
+            applyCameraZoom()
                         }
                     }
                 }
