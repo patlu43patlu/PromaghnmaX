@@ -89,9 +89,8 @@ internal object RemoteTokenClient {
 
     /**
      * Connects through the first configured LiveKit slot. If the selected server
-     * cannot be reached, request a fresh token for the next configured slot.
-     * Empty slots are skipped by the Worker; when all configured slots fail,
-     * the cycle restarts at Server 01 after a short backoff.
+     * cannot be reached, the caller may request the next slot. Camera sessions
+     * are pinned to the exact slot selected by Parent and never fail over alone.
      */
     suspend fun <T> connectWithFailover(
         pairingCode: String,
@@ -147,7 +146,7 @@ internal object RemoteTokenClient {
                     excluded.clear()
                 }
                 attempt++
-                delay(minOf(15_000L, 2_000L * attempt.coerceAtMost(7)))
+                if (attempt < maxAttempts) delay(150L)
             }
         }
         throw lastError ?: IllegalStateException("Koneksi remote gagal setelah ${maxAttempts.coerceAtLeast(1)} percobaan.")
