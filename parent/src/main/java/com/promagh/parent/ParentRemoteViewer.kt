@@ -180,6 +180,10 @@ internal fun MainActivity.openRemoteViewer(feature: String = "camera") {
         return
     }
 
+    if (feature == "camera") {
+        if (!remoteCameraRetryBatchPending) remoteCameraNextServerSlot = 1
+        remoteCameraRetryBatchPending = false
+    }
     remotePageOpen = true
     remoteActiveFeature = feature
     if (feature == "camera") {
