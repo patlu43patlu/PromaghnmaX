@@ -341,7 +341,7 @@ internal class ParentNotificationReaderPage(
                         setPadding(dp(11), dp(10), dp(12), dp(10))
                         background = rounded(
                             if (selected) Color.rgb(252, 228, 231) else Color.WHITE,
-                            dp(8)
+                            dp(6)
                         ).also { shape ->
                             shape.setStroke(
                                 dp(1),
