@@ -274,17 +274,6 @@ internal class ParentNotificationReaderPage(
             }
             selectionBar.addView(cancelSelection)
             target.addView(selectionBar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-            val deleteSelected = TextView(activity).apply {
-                text = "Hapus ${selectedNotificationIds.size} pilihan"
-                textSize = 13f
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-                background = rounded(Color.rgb(197, 91, 105), dp(15))
-                setOnClickListener { if (selectedNotificationIds.isNotEmpty()) showDeleteSelectedConfirmation() }
-            }
-            target.addView(deleteSelected, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         }
 
         if (!settingsReady) {
@@ -364,9 +353,13 @@ internal class ParentNotificationReaderPage(
                             }
                         }
                         setOnLongClickListener {
-                            selectionMode = true
-                            selectedNotificationIds.add(doc.id)
-                            renderControls()
+                            if (selectionMode && selected) {
+                                showDeleteSelectedConfirmation()
+                            } else {
+                                selectionMode = true
+                                selectedNotificationIds.add(doc.id)
+                                renderControls()
+                            }
                             true
                         }
                     }
@@ -428,35 +421,72 @@ internal class ParentNotificationReaderPage(
             return
         }
         val count = selectedDocs.size
-        val dialog = AlertDialog.Builder(activity)
-            .setTitle("Hapus $count notifikasi?")
-            .setMessage("Sebanyak $count notifikasi terpilih akan dihapus secara permanen dari riwayat Promagh.")
-            .setNegativeButton("Batal", null)
-            .setPositiveButton("Hapus", null)
-            .create()
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { button ->
-                button.isEnabled = false
-                val batch = db.batch()
-                selectedDocs.forEach { batch.delete(it.reference) }
-                batch.commit()
-                    .addOnSuccessListener {
-                        val deletedIds = selectedDocs.map { it.id }.toSet()
-                        records = records.filterNot { it.id in deletedIds }
-                        selectedNotificationIds.clear()
-                        selectionMode = false
-                        renderControls()
-                        Toast.makeText(activity, "$count notifikasi berhasil dihapus.", Toast.LENGTH_SHORT).show()
-                        dialog.dismiss()
-                    }
-                    .addOnFailureListener {
-                        button.isEnabled = true
-                        Toast.makeText(activity, "Notifikasi gagal dihapus. Periksa koneksi lalu coba lagi.", Toast.LENGTH_LONG).show()
-                    }
-            }
+        val panel = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(20), dp(22), dp(18))
+            background = rounded(Color.rgb(255, 255, 255), dp(12))
+        }
+        panel.addView(label("Hapus notifikasi terpilih?", 17f, ink, true))
+        panel.addView(label(
+            "$count notifikasi akan dihapus permanen dari riwayat Promagh. Tindakan ini tidak dapat dibatalkan.",
+            13f, muted, false
+        ).apply {
+            setPadding(0, dp(9), 0, dp(20))
+            setLineSpacing(dp(2).toFloat(), 1f)
+        })
+        val actions = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        }
+        val cancel = TextView(activity).apply {
+            text = "Batal"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(muted)
+            setPadding(dp(16), dp(11), dp(16), dp(11))
+        }
+        val delete = TextView(activity).apply {
+            text = "Hapus"
+            textSize = 14f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = rounded(Color.rgb(198, 67, 79), dp(8))
+            setPadding(dp(22), dp(11), dp(22), dp(11))
+        }
+        actions.addView(cancel)
+        actions.addView(delete, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
+        panel.addView(actions)
+
+        val dialog = AlertDialog.Builder(activity).setView(panel).create()
+        cancel.setOnClickListener { dialog.dismiss() }
+        delete.setOnClickListener {
+            delete.isEnabled = false
+            delete.alpha = 0.6f
+            val batch = db.batch()
+            selectedDocs.forEach { batch.delete(it.reference) }
+            batch.commit()
+                .addOnSuccessListener {
+                    val deletedIds = selectedDocs.map { it.id }.toSet()
+                    records = records.filterNot { it.id in deletedIds }
+                    selectedNotificationIds.clear()
+                    selectionMode = false
+                    renderControls()
+                    Toast.makeText(activity, "$count notifikasi berhasil dihapus.", Toast.LENGTH_SHORT).show()
+                    dialog.dismiss()
+                }
+                .addOnFailureListener {
+                    delete.isEnabled = true
+                    delete.alpha = 1f
+                    Toast.makeText(activity, "Notifikasi gagal dihapus. Periksa koneksi lalu coba lagi.", Toast.LENGTH_LONG).show()
+                }
         }
         dialog.show()
-        styleHyperOsDialog(dialog)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout(
+            (activity.resources.displayMetrics.widthPixels * 0.88f).toInt(),
+            -2
+        )
     }
 
     private fun styleHyperOsDialog(dialog: AlertDialog) {
