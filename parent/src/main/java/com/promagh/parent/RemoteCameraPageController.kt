@@ -10,7 +10,7 @@ import com.promagh.parent.ui.RemoteCameraSearchPage
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.track.VideoTrack
 
-/** Owns the Parent camera search/live page switch and first-frame timeout. */
+/** Owns the Parent camera search/live page switch; slot failover stays in startup control. */
 internal class RemoteCameraPageController(
     private val activity: Activity,
     private val searchPage: RemoteCameraSearchPage,
