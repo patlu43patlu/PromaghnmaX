@@ -1343,6 +1343,53 @@ class DeviceStatusService : Service() {
         }
     }
 
+    private fun readPermissionStatus(): Map<String, Any> {
+        fun granted(permission: String): Boolean =
+            checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+        val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        val usageAccess = try {
+            appOps.checkOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                android.os.Process.myUid(),
+                packageName
+            ) == AppOpsManager.MODE_ALLOWED
+        } catch (_: Exception) {
+            false
+        }
+        val locationPermission = granted(android.Manifest.permission.ACCESS_FINE_LOCATION) ||
+            granted(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+        val backgroundLocation = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            (locationPermission && granted(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION))
+        val mediaAccess = if (Build.VERSION.SDK_INT >= 33) {
+            granted(android.Manifest.permission.READ_MEDIA_IMAGES) &&
+                granted(android.Manifest.permission.READ_MEDIA_VIDEO)
+        } else {
+            granted(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val exactAlarm = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            alarmManager.canScheduleExactAlarms()
+        val powerManager = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        val batteryExempt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            powerManager.isIgnoringBatteryOptimizations(packageName)
+        } else {
+            true
+        }
+
+        return mapOf(
+            "usageAccessEnabled" to usageAccess,
+            "cameraPermissionEnabled" to granted(android.Manifest.permission.CAMERA),
+            "microphonePermissionEnabled" to granted(android.Manifest.permission.RECORD_AUDIO),
+            "locationPermissionEnabled" to locationPermission,
+            "backgroundLocationEnabled" to backgroundLocation,
+            "mediaAccessEnabled" to mediaAccess,
+            "overlayPermissionEnabled" to Settings.canDrawOverlays(this),
+            "exactAlarmEnabled" to exactAlarm,
+            "batteryOptimizationExempt" to batteryExempt
+        )
+    }
+
     private fun sendStatus() {
         recordDiag("heartbeat_attempt")
         val code = NmaxPreferences.get(this).getString("paired_code", null)
@@ -1380,7 +1427,9 @@ class DeviceStatusService : Service() {
                 "networkName" to operator,
                 "wifiName" to wifiName,
                 "accessibilityEnabled" to isNmaxAccessibilityEnabled()
-            )
+            ).apply {
+                putAll(readPermissionStatus())
+            }
             if (percent >= 0) update["batteryPercent"] = percent
 
             // Package enumeration and PNG encoding run off the service main thread.
