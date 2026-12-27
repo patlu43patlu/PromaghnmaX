@@ -21,6 +21,7 @@ internal class ParentRequiredPermissionsPage(
     private val db: FirebaseFirestore,
     private val root: LinearLayout,
     private val selectedCode: () -> String?,
+    private val selectedName: () -> String,
     private val dp: (Int) -> Int,
     private val ink: Int,
     private val muted: Int,
@@ -40,6 +41,7 @@ internal class ParentRequiredPermissionsPage(
     )
 
     private var cardContent: LinearLayout? = null
+    private var pageScroll: ScrollView? = null
     private var refreshButton: TextView? = null
 
     fun show() {
@@ -102,7 +104,14 @@ internal class ParentRequiredPermissionsPage(
             rightMargin = dp(20)
             topMargin = dp(290)
         })
-        page.addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
+        val scroll = ScrollView(activity).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+            clipToPadding = false
+            addView(stage, ScrollView.LayoutParams(-1, -2))
+        }
+        pageScroll = scroll
+        page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(page, LinearLayout.LayoutParams(-1, -1))
         loadStatus()
     }
@@ -151,7 +160,7 @@ internal class ParentRequiredPermissionsPage(
             }
         }, LinearLayout.LayoutParams(dp(62), dp(62)))
         target.addView(TextView(activity).apply {
-            text = "Terlindungi sepenuhnya"
+            text = "Perangkat ${selectedName().ifBlank { "nmaX" }} terlindungi sepenuhnya"
             textSize = 20f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
@@ -171,7 +180,7 @@ internal class ParentRequiredPermissionsPage(
         target.removeAllViews()
         target.gravity = Gravity.TOP
         target.addView(TextView(activity).apply {
-            text = "Izin Perangkat Belum Lengkap"
+            text = "Izin ${selectedName().ifBlank { "nmaX" }} Belum Lengkap"
             textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(ink)
@@ -240,11 +249,13 @@ internal class ParentRequiredPermissionsPage(
 
     private fun close() {
         cardContent = null
+        pageScroll = null
         onClose()
     }
 
     fun release() {
         cardContent = null
+        pageScroll = null
         refreshButton = null
     }
 
