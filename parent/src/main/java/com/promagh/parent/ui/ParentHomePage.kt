@@ -92,7 +92,7 @@ internal fun renderParentHomePage(
     val permissionCard = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = android.view.Gravity.CENTER_VERTICAL
-        setPadding(dp(16), dp(16), dp(14), dp(16))
+        setPadding(dp(14), dp(12), dp(12), dp(12))
         background = android.graphics.drawable.GradientDrawable().apply {
             setColor(Color.WHITE)
             cornerRadius = dp(18).toFloat()
@@ -105,23 +105,82 @@ internal fun renderParentHomePage(
             parent.openRequiredPermissionsPage()
         }
     }
+
+    // Ikon vector perisai-centang di atas bidang putih, selaras dengan ikon dashboard.
+    val permissionIcon = object : View(context) {
+        private val shieldPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(64, 150, 105)
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = dp(2.4).toFloat()
+            strokeCap = android.graphics.Paint.Cap.ROUND
+            strokeJoin = android.graphics.Paint.Join.ROUND
+        }
+        private val shieldPath = android.graphics.Path()
+        private val checkPath = android.graphics.Path()
+
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            super.onDraw(canvas)
+            val side = minOf(width, height).toFloat()
+            val left = (width - side) / 2f
+            val top = (height - side) / 2f
+            val box = android.graphics.RectF(left, top, left + side, top + side)
+            val boxPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                style = android.graphics.Paint.Style.FILL
+            }
+            canvas.drawRoundRect(box, dp(11).toFloat(), dp(11).toFloat(), boxPaint)
+            val inset = side * 0.25f
+            val cx = left + side / 2f
+            val shieldTop = top + inset * 0.55f
+            shieldPath.reset()
+            shieldPath.moveTo(cx, shieldTop)
+            shieldPath.cubicTo(cx + side * 0.13f, shieldTop + side * 0.07f,
+                cx + side * 0.22f, shieldTop + side * 0.08f, cx + side * 0.25f, shieldTop + side * 0.10f)
+            shieldPath.lineTo(cx + side * 0.22f, top + side * 0.59f)
+            shieldPath.cubicTo(cx + side * 0.19f, top + side * 0.72f,
+                cx + side * 0.08f, top + side * 0.79f, cx, top + side * 0.85f)
+            shieldPath.cubicTo(cx - side * 0.08f, top + side * 0.79f,
+                cx - side * 0.19f, top + side * 0.72f, cx - side * 0.22f, top + side * 0.59f)
+            shieldPath.lineTo(cx - side * 0.25f, top + side * 0.10f)
+            shieldPath.cubicTo(cx - side * 0.22f, shieldTop + side * 0.08f,
+                cx - side * 0.13f, shieldTop + side * 0.07f, cx, shieldTop)
+            canvas.drawPath(shieldPath, shieldPaint)
+            checkPath.reset()
+            checkPath.moveTo(cx - side * 0.11f, top + side * 0.48f)
+            checkPath.lineTo(cx - side * 0.025f, top + side * 0.57f)
+            checkPath.lineTo(cx + side * 0.13f, top + side * 0.39f)
+            canvas.drawPath(checkPath, shieldPaint)
+        }
+    }
+    permissionCard.addView(permissionIcon, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+        rightMargin = dp(12)
+    })
+
     permissionCard.addView(label("Periksa Izin yang Diperlukan", 15f, ink, true),
         LinearLayout.LayoutParams(0, -2, 1f))
+
     val indicator = TextView(context).apply {
         text = "›"
         textSize = 28f
         gravity = android.view.Gravity.CENTER
         setTextColor(muted)
     }
-    val warningDot = TextView(context).apply {
-        text = "•"
-        textSize = 23f
+    val missingCountBadge = TextView(context).apply {
+        textSize = 12f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
         gravity = android.view.Gravity.CENTER
-        setTextColor(Color.rgb(235, 67, 82))
+        setTextColor(Color.WHITE)
+        setPadding(dp(7), dp(2), dp(7), dp(2))
+        background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(Color.rgb(235, 67, 82))
+            cornerRadius = dp(20).toFloat()
+        }
         visibility = View.GONE
-        contentDescription = "Ada izin yang belum diberikan"
+        contentDescription = "Jumlah izin yang belum diberikan"
     }
-    permissionCard.addView(warningDot, LinearLayout.LayoutParams(dp(17), dp(34)))
+    permissionCard.addView(missingCountBadge, LinearLayout.LayoutParams(-2, dp(24)).apply {
+        rightMargin = dp(4)
+    })
     permissionCard.addView(indicator, LinearLayout.LayoutParams(dp(24), dp(38)))
     activity?.let { parent ->
         val code = parent.selectedChildCode
@@ -134,13 +193,26 @@ internal fun renderParentHomePage(
                         "backgroundLocationEnabled", "mediaAccessEnabled",
                         "overlayPermissionEnabled", "exactAlarmEnabled", "batteryOptimizationExempt"
                     )
-                    val hasMissing = !snapshot.exists() || fields.any { snapshot.getBoolean(it) != true }
-                    warningDot.visibility = if (hasMissing) View.VISIBLE else View.GONE
+                    val missingCount = if (!snapshot.exists()) fields.size
+                        else fields.count { snapshot.getBoolean(it) != true }
+                    missingCountBadge.text = missingCount.toString()
+                    missingCountBadge.visibility = if (missingCount > 0) View.VISIBLE else View.GONE
+                    permissionCard.contentDescription =
+                        if (missingCount > 0) "Periksa Izin yang Diperlukan, $missingCount izin belum diberikan"
+                        else "Periksa Izin yang Diperlukan, semua izin aktif"
                 }
-                .addOnFailureListener { warningDot.visibility = View.VISIBLE }
+                .addOnFailureListener {
+                    missingCountBadge.text = "!"
+                    missingCountBadge.visibility = View.VISIBLE
+                    missingCountBadge.contentDescription = "Status izin tidak dapat dimuat"
+                }
         } else {
-            warningDot.visibility = View.VISIBLE
+            missingCountBadge.text = "10"
+            missingCountBadge.visibility = View.VISIBLE
         }
+    } else {
+        missingCountBadge.text = "10"
+        missingCountBadge.visibility = View.VISIBLE
     }
     activity?.applyPressFeedback(permissionCard)
     body.addView(permissionCard, LinearLayout.LayoutParams(-1, -2).apply {
