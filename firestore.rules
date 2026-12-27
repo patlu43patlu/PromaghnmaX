@@ -362,6 +362,9 @@ service cloud.firestore {
           && changed.hasAll(['lastStatusAt'])
           && changed.hasOnly([
             'lastStatusAt','batteryPercent','isCharging','accessibilityEnabled',
+            'usageAccessEnabled','cameraPermissionEnabled','microphonePermissionEnabled',
+            'locationPermissionEnabled','backgroundLocationEnabled','mediaAccessEnabled',
+            'overlayPermissionEnabled','exactAlarmEnabled','batteryOptimizationExempt',
             'networkType','networkName','wifiName','recentApps','installedApps'
           ])
           && request.resource.data.lastStatusAt == request.time
@@ -392,8 +395,23 @@ service cloud.firestore {
             || request.resource.data.isCharging is bool
           )
           && (
-            !changed.hasAny(['accessibilityEnabled'])
-            || request.resource.data.accessibilityEnabled is bool
+            !changed.hasAny(['accessibilityEnabled','usageAccessEnabled',
+              'cameraPermissionEnabled','microphonePermissionEnabled',
+              'locationPermissionEnabled','backgroundLocationEnabled',
+              'mediaAccessEnabled','overlayPermissionEnabled','exactAlarmEnabled',
+              'batteryOptimizationExempt'])
+            || (
+              (!changed.hasAny(['accessibilityEnabled']) || request.resource.data.accessibilityEnabled is bool)
+              && (!changed.hasAny(['usageAccessEnabled']) || request.resource.data.usageAccessEnabled is bool)
+              && (!changed.hasAny(['cameraPermissionEnabled']) || request.resource.data.cameraPermissionEnabled is bool)
+              && (!changed.hasAny(['microphonePermissionEnabled']) || request.resource.data.microphonePermissionEnabled is bool)
+              && (!changed.hasAny(['locationPermissionEnabled']) || request.resource.data.locationPermissionEnabled is bool)
+              && (!changed.hasAny(['backgroundLocationEnabled']) || request.resource.data.backgroundLocationEnabled is bool)
+              && (!changed.hasAny(['mediaAccessEnabled']) || request.resource.data.mediaAccessEnabled is bool)
+              && (!changed.hasAny(['overlayPermissionEnabled']) || request.resource.data.overlayPermissionEnabled is bool)
+              && (!changed.hasAny(['exactAlarmEnabled']) || request.resource.data.exactAlarmEnabled is bool)
+              && (!changed.hasAny(['batteryOptimizationExempt']) || request.resource.data.batteryOptimizationExempt is bool)
+            )
           )
           && (
             !changed.hasAny(['networkType'])
@@ -773,7 +791,10 @@ service cloud.firestore {
         )
       ) || (
         updateTouches([
-          'lastStatusAt','batteryPercent','isCharging',
+          'lastStatusAt','batteryPercent','isCharging','accessibilityEnabled',
+          'usageAccessEnabled','cameraPermissionEnabled','microphonePermissionEnabled',
+          'locationPermissionEnabled','backgroundLocationEnabled','mediaAccessEnabled',
+          'overlayPermissionEnabled','exactAlarmEnabled','batteryOptimizationExempt',
           'networkType','networkName','wifiName','recentApps'
         ])
         && childCanUpdateHeartbeat()
