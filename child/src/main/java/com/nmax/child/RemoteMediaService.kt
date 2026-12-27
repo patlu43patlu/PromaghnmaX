@@ -429,25 +429,13 @@ class RemoteMediaService : LifecycleService() {
             updateNotification("Live Camera tidak dapat dimulai selama Audio Satu Arah aktif.")
             return
         }
-        // A fresh "start" command during an active session means return to Auto,
-        // without disconnecting the LiveKit room or restarting the camera session.
-        CameraDiagnostics.record(this@RemoteMediaService, "SESSION_START_REQUESTED", "serverSlot=$preferredServerSlot")
-        if (room != null) {
-            if (preferredServerSlot > 0 && currentServerSlot != preferredServerSlot) {
-                CameraDiagnostics.record(this@RemoteMediaService, "SESSION_SERVER_CHANGED", "serverSlot=$currentServerSlot -> $preferredServerSlot")
-                disconnectRoom()
-            } else {
-                CameraDiagnostics.record(this@RemoteMediaService, "SESSION_ALREADY_ACTIVE", "Permintaan start diterima saat sesi aktif")
-                return
-            }
-        }
+        // Parent sends the first slot of a batch, not a chosen LiveKit server.
+        // nmaX must scan that batch itself for every new session command.
+        CameraDiagnostics.record(this@RemoteMediaService, "SESSION_START_REQUESTED", "batchStart=$preferredServerSlot")
+        if (room != null) disconnectRoom()
         if (connectJob?.isActive == true) {
-            if (preferredServerSlot > 0 && currentServerSlot != preferredServerSlot) {
-                connectJob?.cancel()
-                disconnectRoom()
-            } else {
-                return
-            }
+            connectJob?.cancel()
+            disconnectRoom()
         }
         val activeSessionId = sessionId.ifBlank { java.util.UUID.randomUUID().toString() }
         connectJob = scope.launch {
