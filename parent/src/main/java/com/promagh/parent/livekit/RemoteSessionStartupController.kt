@@ -30,19 +30,26 @@ internal class RemoteSessionStartupController(
     private val subscribePublishedTracks: (Room) -> VideoTrack?,
     private val onVideoTrack: (VideoTrack, TextureViewRenderer) -> Unit,
     private val onWaiting: (String, Int) -> Unit,
-    private val onFailure: (String, Throwable) -> Unit
+    private val onFailure: (String, Throwable) -> Unit,
+    private val onBatchExhausted: (Int) -> Unit
 ) {
     fun start(pairingCode: String, feature: String, renderer: TextureViewRenderer): Job =
         scope.launch {
             try {
                 if (feature == "camera") onConnectionStarted()
                 var selectedServerSlot = 0
+                val batchStart = if (feature == "camera") preferredServerSlot().coerceIn(1, 15) else 1
+                val batchEnd = if (feature == "camera") minOf(batchStart + 2, 15) else 15
                 val startCommand = RemoteSessionStartCommand.create(feature)
                 val room = RemoteTokenClient.connectWithFailover(
                     pairingCode = pairingCode,
                     role = "parent",
                     feature = feature,
-                    preferredServerSlot = preferredServerSlot()
+                    preferredServerSlot = if (feature == "camera") batchStart else preferredServerSlot(),
+                    maxAttempts = if (feature == "camera") 3 else Int.MAX_VALUE,
+                    initialExcludedServerSlots = if (feature == "camera") (1 until batchStart).toList() else emptyList(),
+                    serverSlotStart = if (feature == "camera") batchStart else 1,
+                    serverSlotEnd = batchEnd
                 ) { session ->
                     selectedServerSlot = session.serverSlot
 
@@ -88,7 +95,20 @@ internal class RemoteSessionStartupController(
                 }
             } catch (error: Throwable) {
                 if (error is CancellationException) return@launch
-                onFailure(feature, error)
+                if (feature == "camera" && error.localizedMessage.orEmpty().contains("livekit_batch_exhausted")) {
+                    val nextBatch = if (batchStart + 3 > 15) 1 else batchStart + 3
+                    onBatchExhausted(nextBatch)
+                    val nextEnd = minOf(nextBatch + 2, 15)
+                    onFailure(
+                        feature,
+                        IllegalStateException(
+                            "Server $batchStart–$batchEnd tidak berhasil. Tekan Coba lagi untuk melanjutkan ke Server $nextBatch–$nextEnd.",
+                            error
+                        )
+                    )
+                } else {
+                    onFailure(feature, error)
+                }
             }
         }
 
@@ -110,7 +130,7 @@ internal class RemoteSessionStartupController(
     }
 
     private companion object {
-        const val CHILD_PARTICIPANT_WAIT_MS = 45_000L
+        const val CHILD_PARTICIPANT_WAIT_MS = 9_000L
         const val CHILD_PARTICIPANT_POLL_MS = 250L
     }
 
