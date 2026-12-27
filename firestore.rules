@@ -170,13 +170,13 @@ service cloud.firestore {
           ])
           && (!changed.hasAny(['remoteCameraCommand'])
             || request.resource.data.remoteCameraCommand in [
-              'start','stop','switch_camera','flash_on','flash_off'
+              'start','stop','switch_camera','flash_on','flash_off','zoom_1.0','zoom_1.5','zoom_2.0','zoom_3.0'
             ])
           && (!changed.hasAny(['remoteCameraCommandAt'])
             || (
               request.resource.data.remoteCameraCommandAt == request.time
               && request.resource.data.remoteCameraCommand in [
-                'start','stop','switch_camera','flash_on','flash_off'
+                'start','stop','switch_camera','flash_on','flash_off','zoom_1.0','zoom_1.5','zoom_2.0','zoom_3.0'
               ]
             ))
           && (!changed.hasAny(['remoteCameraSessionId'])
@@ -516,7 +516,7 @@ service cloud.firestore {
           && (
             !changed.hasAny(['remoteCameraCommand'])
             || request.resource.data.remoteCameraCommand in [
-              'start','stop','switch_camera','flash_on','flash_off'
+              'start','stop','switch_camera','flash_on','flash_off','zoom_1.0','zoom_1.5','zoom_2.0','zoom_3.0'
             ]
           )
           && (
@@ -539,7 +539,7 @@ service cloud.firestore {
             || (
               request.resource.data.remoteCameraCommandAt == request.time
               && request.resource.data.remoteCameraCommand in [
-                'start','stop','switch_camera','flash_on','flash_off'
+                'start','stop','switch_camera','flash_on','flash_off','zoom_1.0','zoom_1.5','zoom_2.0','zoom_3.0'
               ]
             )
           )
