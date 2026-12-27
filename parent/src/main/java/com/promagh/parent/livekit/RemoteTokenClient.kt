@@ -303,7 +303,7 @@ internal object RemoteTokenClient {
             val requestStart = if (parentCamera) requestedSlot else serverSlotStart
             val requestEnd = if (parentCamera) requestedSlot else serverSlotEnd
             try {
-                val result = kotlinx.coroutines.withTimeout(40_000L) {
+                val result = kotlinx.coroutines.withTimeout(if (parentCamera) 60_000L else 40_000L) {
                     session = request(
                         pairingCode, role, feature, excluded.toList(),
                         requestedSlot, requestStart, requestEnd
