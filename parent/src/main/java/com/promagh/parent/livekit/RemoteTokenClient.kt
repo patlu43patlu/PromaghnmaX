@@ -195,7 +195,7 @@ internal object RemoteTokenClient {
         while (attempt < maxAttempts.coerceAtLeast(1)) {
             var session: Session? = null
             try {
-                return kotlinx.coroutines.withTimeout(10_000L) {
+                return kotlinx.coroutines.withTimeout(40_000L) {
                     session = request(pairingCode, role, feature, excluded.toList(), preferredServerSlot, serverSlotStart, serverSlotEnd)
                     connect(session!!)
                 }
