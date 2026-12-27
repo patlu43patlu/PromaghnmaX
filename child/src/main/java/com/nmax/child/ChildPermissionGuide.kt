@@ -158,9 +158,15 @@ internal fun MainActivity.permissionSteps(): List<PermissionStep> {
     }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         steps += PermissionStep("Lokasi sepanjang waktu", "Agar lokasi dan nama Wi-Fi tetap terbaca saat nmaX tertutup.",
-            "Buka Pengaturan",
+            "Izinkan",
             { fineLocation() && checkSelfPermission(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED }) {
-            openLocationPermissionSettings()
+            // Android 10 ke atas menampilkan pilihan "Izinkan sepanjang waktu" dari
+            // permintaan ini dan mengarahkan ke halaman Lokasi aplikasi bila perlu.
+            if (fineLocation()) {
+                requestPermissions(arrayOf(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION), 5108)
+            } else {
+                requestPermissionsOrOpenSettings(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION), 5101)
+            }
         }
     }
     steps += PermissionStep("Status operator", "Untuk membaca nama operator seluler.", "Izinkan",
