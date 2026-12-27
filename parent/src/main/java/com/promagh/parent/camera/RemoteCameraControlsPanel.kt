@@ -8,6 +8,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import com.promagh.parent.MainActivity
+import com.promagh.parent.sendRemoteCameraZoom
 import io.livekit.android.renderer.TextureViewRenderer
 
 /** Builds the dedicated Live Camera control strip and owns its local fullscreen/zoom state. */
@@ -129,17 +131,14 @@ internal class RemoteCameraControlsPanel(
                 .show().also(styleDialog)
         }
         addControl("fullscreen", "Layar penuh") { setFullscreen(!fullscreen) }
-        addControl("↻", "Ganti kamera depan atau belakang") { cameraActions.switchCamera() }
-        addControl("＋", "Perbesar tampilan kamera") {
+        addControl("↻", "Ganti kamera depan atau belakang") {
+            // nmaX returns to 1x whenever it switches cameras.
+            zoomIndex = 0
+            cameraActions.switchCamera()
+        }
+        addControl("＋", "Perbesar kamera nmaX") {
             zoomIndex = (zoomIndex + 1) % zoomLevels.size
-            val zoom = zoomLevels[zoomIndex]
-            renderer()?.let { activeRenderer ->
-                activeRenderer.pivotX = activeRenderer.width / 2f
-                activeRenderer.pivotY = activeRenderer.height / 2f
-                activeRenderer.scaleX = zoom
-                activeRenderer.scaleY = zoom
-                activeRenderer.contentDescription = "Zoom kamera ${zoom}x"
-            }
+            (context as? MainActivity)?.sendRemoteCameraZoom(zoomLevels[zoomIndex])
         }
         addControl("×", "Akhiri Live Camera") {
             AlertDialog.Builder(context)
