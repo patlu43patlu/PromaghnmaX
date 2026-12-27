@@ -726,11 +726,14 @@ service cloud.firestore {
           && request.resource.data.remoteCameraConnectionServerSlot >= 1
           && request.resource.data.remoteCameraConnectionServerSlot <= 15
           && request.resource.data.remoteCameraConnectionRoom is string
-          && request.resource.data.remoteCameraConnectionRoom.size() > 0
           && request.resource.data.remoteCameraConnectionRoom.size() <= 128
           && request.resource.data.remoteCameraConnectionStatus in [
             'connecting','ready','failed'
           ]
+          && (
+            request.resource.data.remoteCameraConnectionStatus == 'failed'
+            || request.resource.data.remoteCameraConnectionRoom.size() > 0
+          )
           && request.resource.data.remoteCameraConnectionStatusAt == request.time;
       }
 
