@@ -108,7 +108,7 @@ internal class ParentRequiredPermissionsPage(
             isFillViewport = true
             isVerticalScrollBarEnabled = false
             clipToPadding = false
-            addView(stage, ScrollView.LayoutParams(-1, -2))
+            addView(stage, FrameLayout.LayoutParams(-1, -2))
         }
         pageScroll = scroll
         page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
