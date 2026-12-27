@@ -42,10 +42,18 @@ internal class RemoteSessionStartupController(
                     preferredServerSlot = preferredServerSlot()
                 ) { session ->
                     selectedServerSlot = session.serverSlot
-                    startCommand["remoteCameraServerSlot"] = selectedServerSlot
-                    sendStartCommand(pairingCode, startCommand)
                     connectRoom(pairingCode, session, feature, renderer, selectedServerSlot)
                 }
+
+                // Only tell nmaX to join after Parent has successfully connected.
+                // Sending START before connectRoom succeeds lets nmaX begin joining
+                // a slot that Parent is about to reject and fail over from. nmaX
+                // ignores later START commands while its first connection job runs,
+                // leaving Parent and Child on different LiveKit clusters.
+                if (feature == "camera") {
+                    startCommand["remoteCameraServerSlot"] = selectedServerSlot
+                }
+                sendStartCommand(pairingCode, startCommand)
 
                 // Recheck publications after connection to cover events that raced
                 // with event-collector startup or a Child republish.
