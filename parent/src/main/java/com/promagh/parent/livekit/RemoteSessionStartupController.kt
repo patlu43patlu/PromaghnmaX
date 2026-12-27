@@ -62,40 +62,19 @@ internal class RemoteSessionStartupController(
                     serverSlotEnd = batchEnd
                 ) { session ->
                     selectedServerSlot = session.serverSlot
-
-                    if (feature == "camera") {
-                        // First prove that Parent can connect to this exact LiveKit slot.
-                        // A failed slot must never receive a Child START command.
-                        var candidateRoom: Room? = null
-                        try {
-                            withTimeout(CAMERA_SLOT_CONNECT_TIMEOUT_MS) {
-                                candidateRoom = connectRoom(
-                                    pairingCode, session, feature, renderer, selectedServerSlot
-                                )
-                            }
-
-                            // Only the first slot that accepts Parent's connection is
-                            // selected. Promagh then tells nmaX to follow that exact slot.
-                            startCommand["remoteCameraServerSlot"] = selectedServerSlot
-                            sendStartCommand(pairingCode, startCommand)
-
-                            withTimeout(CAMERA_CHILD_RESPONSE_TIMEOUT_MS) {
-                                awaitChildParticipant(candidateRoom!!)
-                            }
-                        } catch (error: Throwable) {
-                            candidateRoom?.let(disconnectRoom)
-                            throw error
-                        }
-                        candidateRoom ?: throw IllegalStateException(
-                            "Promagh gagal menyiapkan room pada Server $selectedServerSlot."
-                        )
-                    } else {
-                        connectRoom(pairingCode, session, feature, renderer, selectedServerSlot)
-                    }
+                    // For camera, this callback performs only token + Parent room
+                    // connection. Both are covered by one 10-second slot deadline.
+                    // Child START is deliberately sent only after this succeeds.
+                    connectRoom(pairingCode, session, feature, renderer, selectedServerSlot)
                 }
 
-                // Screen mirroring keeps its existing start ordering.
-                if (feature != "camera") {
+                if (feature == "camera") {
+                    startCommand["remoteCameraServerSlot"] = selectedServerSlot
+                    sendStartCommand(pairingCode, startCommand)
+                    withTimeout(CAMERA_CHILD_RESPONSE_TIMEOUT_MS) {
+                        awaitChildParticipant(room)
+                    }
+                } else {
                     sendStartCommand(pairingCode, startCommand)
                 }
 
