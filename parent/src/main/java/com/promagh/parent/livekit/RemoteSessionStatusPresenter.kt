@@ -27,7 +27,8 @@ internal class RemoteSessionStatusPresenter(
         }
         setStatus("Gagal terhubung: " + (error.localizedMessage ?: "periksa jaringan dan mode siaga Child."))
         if (feature == "camera") {
-            showCameraSearch("Tidak dapat menghubungkan perangkat $childName. Periksa koneksi, lalu coba lagi.")
+            val retryDetail = detail.takeIf { it.contains("Server ") && it.contains("Coba lagi") }
+            showCameraSearch(retryDetail ?: "Tidak dapat menghubungkan perangkat $childName. Periksa koneksi, lalu coba lagi.")
         }
     }
 
