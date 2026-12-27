@@ -55,8 +55,10 @@ internal class ParentNotificationReaderPage(
     private val selectedNotificationIds = linkedSetOf<String>()
     private var selectionMode = false
     private var searchQuery = ""
+    private var appSettingsPageOpen = false
 
     fun show() {
+        appSettingsPageOpen = false
         val code = selectedCode()
         if (code.isNullOrBlank()) {
             Toast.makeText(activity, "Pilih perangkat nmaX terlebih dahulu.", Toast.LENGTH_LONG).show()
@@ -615,6 +617,7 @@ internal class ParentNotificationReaderPage(
             return
         }
         val code = selectedCode()?.takeIf { it.isNotBlank() } ?: return
+        appSettingsPageOpen = true
         root.removeAllViews()
         root.setBackgroundColor(Color.rgb(244, 247, 253))
         val page = LinearLayout(activity).apply {
@@ -820,7 +823,14 @@ internal class ParentNotificationReaderPage(
         content?.addView(label(message, 13f, muted, false).apply { setPadding(dp(8), dp(20), dp(8), dp(20)) })
     }
 
+    fun handleSettingsBack(): Boolean {
+        if (!appSettingsPageOpen) return false
+        show()
+        return true
+    }
+
     fun close() {
+        appSettingsPageOpen = false
         release()
         onClose()
     }
