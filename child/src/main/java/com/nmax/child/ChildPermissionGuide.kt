@@ -129,6 +129,14 @@ internal fun MainActivity.requestPermissionsOrOpenSettings(permissions: Array<St
     requestPermissions(permissions, requestCode)
 }
 
+/** Akses Pembaca Notifikasi dianggap selesai bila penerusan diaktifkan dan akses Android sudah diberikan. */
+internal fun MainActivity.notificationReaderAccessGranted(): Boolean {
+    val component = ComponentName(this, ChildNotificationListenerService::class.java)
+    return Settings.Secure.getString(contentResolver, "enabled_notification_listeners").orEmpty()
+        .split(':')
+        .any { ComponentName.unflattenFromString(it) == component }
+}
+
 internal fun MainActivity.permissionSteps(): List<PermissionStep> {
     val fineLocation = { checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED }
     val coarseLocation = { checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED }
@@ -278,6 +286,19 @@ internal fun MainActivity.permissionSteps(): List<PermissionStep> {
         ) {
             restrictedSettingsOpened = true
             openAppSettings()
+        }
+    }
+    steps += PermissionStep(
+        "Pembaca Notifikasi",
+        "Opsional. Agar nmaX dapat meneruskan judul dan isi notifikasi aplikasi ke Parent yang terhubung. Penyaringan OTP dan kode keamanan bersifat upaya otomatis dan tidak menjamin semua kode sensitif terdeteksi.",
+        "Buka Pengaturan",
+        { prefs.getBoolean("notification_reader_consent", false) && notificationReaderAccessGranted() }
+    ) {
+        prefs.edit().putBoolean("notification_reader_consent", true).apply()
+        try { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        catch (_: Exception) {
+            prefs.edit().putBoolean("notification_reader_consent", false).apply()
+            toast("Pengaturan akses notifikasi Android tidak tersedia.")
         }
     }
     return steps
