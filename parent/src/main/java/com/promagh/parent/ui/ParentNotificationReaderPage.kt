@@ -826,82 +826,50 @@ internal class ParentNotificationReaderPage(
         }
         refreshAppRows()
 
+        val settings = db.collection("pairingCodes").document(code).collection("notificationAppSettings")
+        var revertingToggle = false
         master.setOnCheckedChangeListener { _, checked ->
             appSwitches.values.forEach { it.isEnabled = !checked }
             appCard.alpha = if (checked) 0.48f else 1f
-        }
-
-        val footer = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(10), 0, 0)
-        }
-        val cancel = TextView(activity).apply {
-            text = "Batal"
-            gravity = Gravity.CENTER
-            textSize = 14f
-            setTextColor(muted)
-            setPadding(dp(16), dp(13), dp(16), dp(13))
-            setOnClickListener { show() }
-        }
-        val save = TextView(activity).apply {
-            text = "Simpan"
-            gravity = Gravity.CENTER
-            textSize = 14f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            background = rounded(blue, dp(8))
-            setPadding(dp(24), dp(13), dp(24), dp(13))
-        }
-        footer.addView(cancel, LinearLayout.LayoutParams(0, -2, 1f))
-        footer.addView(save)
-        page.addView(footer)
-
-        back.setOnClickListener { show() }
-        cancel.setOnClickListener { show() }
-        save.setOnClickListener {
-            if (!master.isChecked && (!catalogLoaded || catalogError != null || catalogApps.isEmpty())) {
-                Toast.makeText(activity, "Daftar aplikasi belum tersedia. Pengaturan tidak diubah.", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            val stalePackages = if (!master.isChecked) enabledByPackage.keys.filter { old -> appSwitches.keys.none { it == old } } else emptyList()
-            if (1 + stalePackages.size + (if (master.isChecked) 0 else appSwitches.size) > 500) {
-                Toast.makeText(activity, "Daftar pengaturan terlalu besar untuk disimpan sekaligus.", Toast.LENGTH_LONG).show()
-                return@setOnClickListener
-            }
-            val batch = db.batch()
-            val settings = db.collection("pairingCodes").document(code).collection("notificationAppSettings")
-            batch.set(settings.document(ALL_APPS_SETTING_ID), mapOf(
-                "enabled" to master.isChecked,
+            if (revertingToggle) return@setOnCheckedChangeListener
+            master.isEnabled = false
+            settings.document(ALL_APPS_SETTING_ID).set(mapOf(
+                "enabled" to checked,
                 "updatedAt" to FieldValue.serverTimestamp()
-            ))
-            if (!master.isChecked) {
-                stalePackages.forEach { pkg ->
-                    batch.set(settings.document(pkg), mapOf(
-                        "enabled" to false,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    ))
-                }
-                appSwitches.forEach { (pkg, toggle) ->
-                    batch.set(settings.document(pkg), mapOf(
-                        "enabled" to toggle.isChecked,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    ))
-                }
+            )).addOnSuccessListener {
+                master.isEnabled = true
+                Toast.makeText(activity, "Pengaturan berhasil diperbarui.", Toast.LENGTH_SHORT).show()
+            }.addOnFailureListener {
+                revertingToggle = true
+                master.isChecked = !checked
+                appSwitches.values.forEach { it.isEnabled = checked }
+                appCard.alpha = if (checked) 1f else 0.48f
+                revertingToggle = false
+                master.isEnabled = true
+                Toast.makeText(activity, "Pengaturan gagal disimpan. Periksa koneksi lalu coba lagi.", Toast.LENGTH_LONG).show()
             }
-            save.isEnabled = false
-            save.alpha = 0.6f
-            batch.commit()
-                .addOnSuccessListener {
-                    Toast.makeText(activity, "Pengaturan notifikasi berhasil disimpan.", Toast.LENGTH_SHORT).show()
-                    show()
-                }
-                .addOnFailureListener {
-                    save.isEnabled = true
-                    save.alpha = 1f
+        }
+        appSwitches.forEach { (pkg, toggle) ->
+            toggle.setOnCheckedChangeListener { _, checked ->
+                if (revertingToggle) return@setOnCheckedChangeListener
+                toggle.isEnabled = false
+                settings.document(pkg).set(mapOf(
+                    "enabled" to checked,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )).addOnSuccessListener {
+                    toggle.isEnabled = !master.isChecked
+                    Toast.makeText(activity, "Pengaturan berhasil diperbarui.", Toast.LENGTH_SHORT).show()
+                }.addOnFailureListener {
+                    revertingToggle = true
+                    toggle.isChecked = !checked
+                    revertingToggle = false
+                    toggle.isEnabled = !master.isChecked
+                    refreshAppRows()
                     Toast.makeText(activity, "Pengaturan gagal disimpan. Periksa koneksi lalu coba lagi.", Toast.LENGTH_LONG).show()
                 }
+            }
         }
+        back.setOnClickListener { show() }
         root.addView(page, LinearLayout.LayoutParams(-1, -1))
     }
 
