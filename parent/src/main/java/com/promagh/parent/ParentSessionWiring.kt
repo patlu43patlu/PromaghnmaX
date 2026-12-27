@@ -356,8 +356,14 @@ internal fun MainActivity.createRemoteSessionStartupController(): RemoteSessionS
         },
         disconnectRoom = { room -> remoteRoomConnectionController.discard(room) },
         subscribePublishedTracks = { room -> remoteRoomTrackSubscription.subscribePublishedTracks(room) },
-        onVideoTrack = { track, targetRenderer -> attachRemoteVideoTrack(track, targetRenderer) },
-        onWaiting = { feature, serverSlot -> remoteSessionStatusPresenter.showConnectedWaiting(feature, serverSlot) },
+        onVideoTrack = { track, targetRenderer ->
+            attachRemoteVideoTrack(track, targetRenderer)
+            if (remoteActiveFeature == "camera") remoteCameraPageController.startSearchTimeout()
+        },
+        onWaiting = { feature, serverSlot ->
+            remoteSessionStatusPresenter.showConnectedWaiting(feature, serverSlot)
+            if (feature == "camera") remoteCameraPageController.startSearchTimeout()
+        },
         onFailure = { feature, error ->
             remoteSessionStatusPresenter.showConnectionFailure(feature, selectedChildName, error)
         },
