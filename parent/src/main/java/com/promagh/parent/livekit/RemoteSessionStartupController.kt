@@ -8,7 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withTimeout
 
 /**
  * Coordinates the complete Parent startup handoff: token failover, Child command,
@@ -55,32 +55,29 @@ internal class RemoteSessionStartupController(
                 ) { session ->
                     selectedServerSlot = session.serverSlot
 
-                    // Start nmaX before Parent joins. A successful Parent Room.connect()
-                    // alone is not proof that the Child can join this server: LiveKit
-                    // may still answer RoomService APIs after its participant-minute
-                    // allowance has been exhausted.
                     if (feature == "camera") {
+                        // Promagh sends one exact slot command and owns the 10-second
+                        // response window. nmaX never selects or fails over by itself.
                         startCommand["remoteCameraServerSlot"] = selectedServerSlot
-                        sendStartCommand(pairingCode, startCommand)
-                    }
-
-                    val candidateRoom = connectRoom(
-                        pairingCode, session, feature, renderer, selectedServerSlot
-                    )
-                    if (feature == "camera") {
+                        var candidateRoom: Room? = null
                         try {
-                            // Treat the slot as usable only after the Child participant
-                            // actually joins this same Room. A healthy ListRooms API is
-                            // not enough when the project's participant-minute allowance
-                            // has been exhausted. If nmaX has failed over elsewhere, this
-                            // candidate is rejected and Parent advances to the same slot.
-                            awaitChildParticipant(candidateRoom, selectedServerSlot)
+                            withTimeout(CAMERA_SLOT_RESPONSE_TIMEOUT_MS) {
+                                sendStartCommand(pairingCode, startCommand)
+                                candidateRoom = connectRoom(
+                                    pairingCode, session, feature, renderer, selectedServerSlot
+                                )
+                                awaitChildParticipant(candidateRoom!!)
+                            }
                         } catch (error: Throwable) {
-                            disconnectRoom(candidateRoom)
+                            candidateRoom?.let(disconnectRoom)
                             throw error
                         }
+                        candidateRoom ?: throw IllegalStateException(
+                            "Promagh gagal menyiapkan room pada Server $selectedServerSlot."
+                        )
+                    } else {
+                        connectRoom(pairingCode, session, feature, renderer, selectedServerSlot)
                     }
-                    candidateRoom
                 }
 
                 // Screen mirroring keeps its existing start ordering.
@@ -98,41 +95,33 @@ internal class RemoteSessionStartupController(
             } catch (error: Throwable) {
                 if (error is CancellationException) return@launch
                 if (feature == "camera" && error.localizedMessage.orEmpty().contains("livekit_batch_exhausted")) {
-                    val nextBatch = if (batchStart + 3 > 15) 1 else batchStart + 3
+                    val nextBatch = batchStart + 3
                     onBatchExhausted(nextBatch)
-                    val nextEnd = minOf(nextBatch + 2, 15)
-                    onFailure(
-                        feature,
-                        IllegalStateException(
-                            "Server $batchStart–$batchEnd tidak berhasil. Tekan Coba lagi untuk melanjutkan ke Server $nextBatch–$nextEnd.",
-                            error
-                        )
-                    )
+                    val message = if (nextBatch <= 15) {
+                        val nextEnd = minOf(nextBatch + 2, 15)
+                        "Server $batchStart–$batchEnd tidak berhasil. Tekan Coba Lagi untuk melanjutkan ke Server $nextBatch–$nextEnd."
+                    } else {
+                        "Semua 15 server LiveKit telah dicoba dan tidak ada yang dapat digunakan."
+                    }
+                    onFailure(feature, IllegalStateException(message, error))
                 } else {
                     onFailure(feature, error)
                 }
             }
         }
 
-    private suspend fun awaitChildParticipant(room: Room, serverSlot: Int) {
-        val joined = withTimeoutOrNull(CHILD_PARTICIPANT_WAIT_MS) {
-            while (true) {
-                val childJoined = room.remoteParticipants.values.any { participant ->
-                    participant.identity?.value?.startsWith("child-") == true
-                }
-                if (childJoined) return@withTimeoutOrNull true
-                delay(CHILD_PARTICIPANT_POLL_MS)
+    private suspend fun awaitChildParticipant(room: Room) {
+        while (true) {
+            val childJoined = room.remoteParticipants.values.any { participant ->
+                participant.identity?.value?.startsWith("child-") == true
             }
-        }
-        if (joined != true) {
-            throw IllegalStateException(
-                "nmaX tidak berhasil bergabung ke Server $serverSlot. Mencoba server berikutnya."
-            )
+            if (childJoined) return
+            delay(CHILD_PARTICIPANT_POLL_MS)
         }
     }
 
     private companion object {
-        const val CHILD_PARTICIPANT_WAIT_MS = 22_000L
+        const val CAMERA_SLOT_RESPONSE_TIMEOUT_MS = 10_000L
         const val CHILD_PARTICIPANT_POLL_MS = 250L
     }
 
