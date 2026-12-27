@@ -76,7 +76,7 @@ internal class RemoteCameraSearchPage(
             cancelTimeout()
             illustration?.stopSearch()
             if (retryButton == null) {
-                val retry = button("Coba lagi", onRetry).apply {
+                val retry = button("Coba Lagi", onRetry).apply {
                     setTextColor(Color.WHITE)
                     background = rounded(blue, 14)
                 }
