@@ -241,7 +241,9 @@ class RemoteMediaService : LifecycleService() {
         command.removePrefix("zoom_").toFloatOrNull()?.let {
             cameraZoomRatio = it.coerceIn(1f, 3f)
             applyCameraZoom()
-                        }
+        }
+    }
+}                }
                     }
                 }
 
