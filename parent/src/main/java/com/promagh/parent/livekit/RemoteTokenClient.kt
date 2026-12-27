@@ -154,8 +154,8 @@ internal object RemoteTokenClient {
 
             val connection = (URL(BuildConfig.REMOTE_TOKEN_ENDPOINT).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 15_000
-                readTimeout = 15_000
+                connectTimeout = 4_000
+                readTimeout = 6_000
                 doOutput = true
                 setRequestProperty("Authorization", "Bearer $idToken")
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -315,7 +315,7 @@ internal object RemoteTokenClient {
             val requestStart = if (parentCamera) requestedSlot else serverSlotStart
             val requestEnd = if (parentCamera) requestedSlot else serverSlotEnd
             try {
-                val result = kotlinx.coroutines.withTimeout(if (parentCamera) 60_000L else 40_000L) {
+                val result = kotlinx.coroutines.withTimeout(if (parentCamera) 10_000L else 40_000L) {
                     val requestedSession = request(
                         pairingCode, role, feature, excluded.toList(),
                         requestedSlot, requestStart, requestEnd
