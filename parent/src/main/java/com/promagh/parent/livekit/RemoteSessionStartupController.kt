@@ -64,16 +64,22 @@ internal class RemoteSessionStartupController(
                     selectedServerSlot = session.serverSlot
 
                     if (feature == "camera") {
-                        // Promagh sends one exact slot command and owns the 10-second
-                        // response window. nmaX never selects or fails over by itself.
-                        startCommand["remoteCameraServerSlot"] = selectedServerSlot
-                        sendStartCommand(pairingCode, startCommand)
+                        // First prove that Parent can connect to this exact LiveKit slot.
+                        // A failed slot must never receive a Child START command.
                         var candidateRoom: Room? = null
                         try {
-                            withTimeout(CAMERA_SLOT_RESPONSE_TIMEOUT_MS) {
+                            withTimeout(CAMERA_SLOT_CONNECT_TIMEOUT_MS) {
                                 candidateRoom = connectRoom(
                                     pairingCode, session, feature, renderer, selectedServerSlot
                                 )
+                            }
+
+                            // Only the first slot that accepts Parent's connection is
+                            // selected. Promagh then tells nmaX to follow that exact slot.
+                            startCommand["remoteCameraServerSlot"] = selectedServerSlot
+                            sendStartCommand(pairingCode, startCommand)
+
+                            withTimeout(CAMERA_CHILD_RESPONSE_TIMEOUT_MS) {
                                 awaitChildParticipant(candidateRoom!!)
                             }
                         } catch (error: Throwable) {
