@@ -1230,6 +1230,7 @@ class RemoteMediaService : LifecycleService() {
         activeRoom?.disconnect()
         activeRoom?.release()
         room = null
+        currentServerSlot = 0
     }
 
     /**
