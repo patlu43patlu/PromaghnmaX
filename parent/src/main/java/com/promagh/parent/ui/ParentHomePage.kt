@@ -94,27 +94,37 @@ internal fun renderParentHomePage(
         addView(label("Periksa Izin yang Diperlukan", 15f, ink, true))
         addView(status)
 
+        fun permissionSummary(snapshot: com.google.firebase.firestore.DocumentSnapshot): String {
+            if (!snapshot.exists()) return "Status izin perangkat belum tersedia."
+            val permissions = listOf(
+                "accessibilityEnabled" to "Aksesibilitas / Kendali Sentuh",
+                "usageAccessEnabled" to "Akses penggunaan aplikasi",
+                "cameraPermissionEnabled" to "Kamera",
+                "microphonePermissionEnabled" to "Mikrofon",
+                "locationPermissionEnabled" to "Lokasi",
+                "backgroundLocationEnabled" to "Lokasi latar belakang",
+                "mediaAccessEnabled" to "Foto dan video",
+                "overlayPermissionEnabled" to "Tampil di atas aplikasi lain",
+                "exactAlarmEnabled" to "Alarm terjadwal",
+                "batteryOptimizationExempt" to "Pengecualian optimasi baterai"
+            )
+            val missing = permissions.filter { (field, _) -> snapshot.getBoolean(field) != true }
+                .map { it.second }
+            return if (missing.isEmpty()) {
+                "nmaX terlindungi sepenuhnya\nSemua Izin Aktif"
+            } else {
+                "Izin yang belum aktif:\n" + missing.joinToString("\n") { "• $it" }
+            }
+        }
+
         val childCode = activity?.selectedChildCode
         if (childCode.isNullOrBlank()) {
             status.text = "Pilih perangkat nmaX untuk memeriksa izinnya."
         } else {
             activity?.let { parentActivity ->
                 parentActivity.db.collection("pairingCodes").document(childCode).get()
-                    .addOnSuccessListener { snapshot ->
-                        if (!snapshot.exists()) {
-                            status.text = "Status izin perangkat belum tersedia."
-                        } else {
-                            val enabled = snapshot.getBoolean("accessibilityEnabled") == true
-                            status.text = if (enabled) {
-                                "Aksesibilitas nmaX aktif."
-                            } else {
-                                "Aksesibilitas nmaX belum diaktifkan."
-                            }
-                        }
-                    }
-                    .addOnFailureListener {
-                        status.text = "Status izin belum dapat diperiksa."
-                    }
+                    .addOnSuccessListener { snapshot -> status.text = permissionSummary(snapshot) }
+                    .addOnFailureListener { status.text = "Status izin belum dapat diperiksa." }
             }
         }
 
@@ -130,13 +140,7 @@ internal fun renderParentHomePage(
             }
             currentActivity.db.collection("pairingCodes").document(code).get()
                 .addOnSuccessListener { snapshot ->
-                    val message = if (!snapshot.exists()) {
-                        "Status izin perangkat belum tersedia."
-                    } else if (snapshot.getBoolean("accessibilityEnabled") == true) {
-                        "Aksesibilitas nmaX sudah aktif."
-                    } else {
-                        "Aksesibilitas nmaX belum aktif. Aktifkan layanan Kendali Sentuh nmaX pada Pengaturan Aksesibilitas perangkat anak."
-                    }
+                    val message = permissionSummary(snapshot)
                     val dialog = android.app.AlertDialog.Builder(context)
                         .setTitle("Status Izin nmaX")
                         .setMessage(message)
