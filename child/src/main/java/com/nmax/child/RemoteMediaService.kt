@@ -953,6 +953,7 @@ class RemoteMediaService : LifecycleService() {
         adaptiveExposureCamera = camera
         // A republished track (resolution change) keeps the requested zoom.
         applyCameraZoom()
+        camera?.let { applyMinimumFrameRate(it) }
 
         if (!exposureSupported || camera == null || exposureRange == null) return
 
@@ -961,6 +962,7 @@ class RemoteMediaService : LifecycleService() {
             while (true) {
                 delay(EXPOSURE_ADJUST_INTERVAL_MS)
                 smoothedLuma = smoothedLuma * 0.70 + latestLuma.get() * 0.30
+                adjustFrameRateForLight(camera, cameraSourceFps, smoothedLuma)
                 val desiredIndex = when {
                     smoothedLuma < 52 -> minOf(6, exposureRange.upper)
                     smoothedLuma < 72 -> minOf(4, exposureRange.upper)
