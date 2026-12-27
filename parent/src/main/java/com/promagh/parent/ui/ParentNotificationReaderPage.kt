@@ -641,6 +641,23 @@ internal class ParentNotificationReaderPage(
             LinearLayout.LayoutParams(0, -2, 1f))
         page.addView(toolbar)
 
+        // Search stays in the fixed page header, directly below the title.
+        val appSearch = EditText(activity).apply {
+            hint = "Cari aplikasi…"
+            textSize = 13f
+            setSingleLine(true)
+            setTextColor(ink)
+            setHintTextColor(muted)
+            background = rounded(Color.WHITE, dp(8))
+            setPadding(dp(14), dp(2), dp(14), dp(2))
+            setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_search, 0, 0, 0)
+            compoundDrawablePadding = dp(8)
+        }
+        page.addView(appSearch, LinearLayout.LayoutParams(-1, dp(44)).apply {
+            topMargin = dp(4)
+            bottomMargin = dp(6)
+        })
+
         val scroll = ScrollView(activity).apply { clipToPadding = false }
         val list = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -691,6 +708,7 @@ internal class ParentNotificationReaderPage(
             setPadding(dp(14), dp(5), dp(14), dp(5))
         }
         val appSwitches = linkedMapOf<String, Switch>()
+        val searchableRows = mutableListOf<Triple<String, LinearLayout, View?>>()
         catalogApps.forEachIndexed { index, (pkg, app, iconPng) ->
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -726,10 +744,12 @@ internal class ParentNotificationReaderPage(
             appSwitches[pkg] = toggle
             row.addView(toggle)
             appCard.addView(row)
-            if (index < catalogApps.lastIndex) {
-                val divider = View(activity).apply { setBackgroundColor(Color.rgb(239, 241, 246)) }
-                appCard.addView(divider, LinearLayout.LayoutParams(-1, dp(1)))
-            }
+            val divider = if (index < catalogApps.lastIndex) {
+                View(activity).apply { setBackgroundColor(Color.rgb(239, 241, 246)) }.also {
+                    appCard.addView(it, LinearLayout.LayoutParams(-1, dp(1)))
+                }
+            } else null
+            searchableRows.add(Triple(app.lowercase(), row, divider))
         }
         if (catalogApps.isEmpty()) {
             appCard.addView(label(
@@ -738,6 +758,28 @@ internal class ParentNotificationReaderPage(
             ).apply { setPadding(dp(4), dp(14), dp(4), dp(14)) })
         }
         list.addView(appCard, LinearLayout.LayoutParams(-1, -2))
+
+        appSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val query = s?.toString()?.trim()?.lowercase().orEmpty()
+                val matches = searchableRows.map { (name, _, _) -> query.isBlank() || name.contains(query) }
+                searchableRows.forEachIndexed { index, (_, row, divider) ->
+                    row.visibility = if (matches[index]) View.VISIBLE else View.GONE
+                    divider?.visibility = if (matches[index] && matches.drop(index + 1).any { it }) View.VISIBLE else View.GONE
+                }
+                if (catalogApps.isNotEmpty()) {
+                    val empty = list.findViewWithTag<TextView>("app_search_empty")
+                    if (matches.none { it }) {
+                        if (empty == null) list.addView(label("Aplikasi tidak ditemukan.", 12f, muted, false).apply {
+                            tag = "app_search_empty"
+                            setPadding(dp(4), dp(14), dp(4), dp(14))
+                        }, list.indexOfChild(appCard) + 1)
+                    } else if (empty != null) list.removeView(empty)
+                }
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
 
         master.setOnCheckedChangeListener { _, checked ->
             appSwitches.values.forEach { it.isEnabled = !checked }
