@@ -225,7 +225,11 @@ class RemoteMediaService : LifecycleService() {
                     if (commandAt > lastCommandAt) {
                         lastCommandAt = commandAt
                         when (command) {
-                            "start" -> beginRemoteSession(code, snapshot.getLong("remoteCameraServerSlot")?.toInt() ?: 0)
+                            "start" -> beginRemoteSession(
+                                code,
+                                snapshot.getLong("remoteCameraServerSlot")?.toInt() ?: 0,
+                                snapshot.getString("remoteCameraSessionId").orEmpty()
+                            )
                             "stop" -> stopRemoteSession()
                             "switch_camera" -> switchRemoteCamera()
                             "flash_on" -> setRemoteFlash(true)
@@ -417,6 +421,7 @@ class RemoteMediaService : LifecycleService() {
     private fun beginRemoteSession(
         code: String,
         preferredServerSlot: Int = 0,
+        sessionId: String = "",
         preserveSessionSettings: Boolean = false
     ) {
         // Do not open two simultaneous LiveKit audio capture paths on the same Child device.
@@ -444,7 +449,10 @@ class RemoteMediaService : LifecycleService() {
                 return
             }
         }
+        val activeSessionId = sessionId.ifBlank { java.util.UUID.randomUUID().toString() }
         connectJob = scope.launch {
+            var selectedServerSlot = preferredServerSlot.coerceIn(1, 15)
+            var selectedRoomName = ""
             try {
                 updateNotification("Permintaan Parent diterima. Mengaktifkan kamera. Mikrofon tetap mati.")
                 // Every new camera session starts with the Child microphone disabled.
@@ -453,7 +461,6 @@ class RemoteMediaService : LifecycleService() {
                     CameraDiagnostics.record(this@RemoteMediaService, "CAMERAX_PROVIDER_NOT_READY", "Provider kamera belum siap")
                     throw IllegalStateException("Penyedia kamera CameraX belum siap pada perangkat Child.")
                 }
-                var selectedServerSlot = 0
                 val newRoom = RemoteTokenClient.connectWithFailover(
                     pairingCode = code,
                     role = "child",
@@ -465,7 +472,11 @@ class RemoteMediaService : LifecycleService() {
                     serverSlotEnd = preferredServerSlot.coerceIn(1, 15)
                 ) { session ->
                     selectedServerSlot = session.serverSlot
-                    CameraDiagnostics.record(this@RemoteMediaService, "LIVEKIT_CONNECTING", "serverSlot=$selectedServerSlot")
+                    selectedRoomName = session.room
+                    reportCameraConnectionStatus(
+                        code, activeSessionId, selectedServerSlot, selectedRoomName, "connecting"
+                    )
+                    CameraDiagnostics.record(this@RemoteMediaService, "LIVEKIT_CONNECTING", "serverSlot=$selectedServerSlot room=$selectedRoomName")
                     // The Child is a media sender, not an audio-focus owner. Do not request
                     // voice-call audio focus when the camera room starts, otherwise Android
                     // may pause other media (for example YouTube) on the Child device.
@@ -527,6 +538,9 @@ class RemoteMediaService : LifecycleService() {
                 publishCameraAtResolution("540p", initialCameraPosition)
                 remoteCameraReady = true
                 CameraDiagnostics.record(this@RemoteMediaService, "CAMERA_READY", "video track berhasil dipublikasikan")
+                reportCameraConnectionStatus(
+                    code, activeSessionId, selectedServerSlot, selectedRoomName, "ready"
+                )
                 // A failed Parent connection may never produce a ParticipantDisconnected
                 // event. Give the Parent time to join, then stop an orphaned publisher.
                 cameraViewerWaitJob?.cancel()
@@ -571,6 +585,9 @@ class RemoteMediaService : LifecycleService() {
                 disconnectRoom()
                 throw cancelled
             } catch (error: Throwable) {
+                reportCameraConnectionStatus(
+                    code, activeSessionId, selectedServerSlot, selectedRoomName, "failed"
+                )
                 CameraDiagnostics.record(this@RemoteMediaService, "SESSION_START_FAILED", error.localizedMessage ?: error.javaClass.simpleName)
                 disconnectRoom()
                 updateNotification("Sesi tidak dapat dimulai: " + (error.localizedMessage ?: "periksa izin dan koneksi"))
@@ -578,6 +595,35 @@ class RemoteMediaService : LifecycleService() {
                 connectJob = null
             }
         }
+    }
+
+    private fun reportCameraConnectionStatus(
+        code: String,
+        sessionId: String,
+        serverSlot: Int,
+        roomName: String,
+        status: String
+    ) {
+        if (sessionId.isBlank() || serverSlot !in 1..15 || roomName.isBlank()) return
+        FirebaseFirestore.getInstance()
+            .collection("pairingCodes")
+            .document(code)
+            .update(
+                mapOf(
+                    "remoteCameraConnectionSessionId" to sessionId,
+                    "remoteCameraConnectionServerSlot" to serverSlot,
+                    "remoteCameraConnectionRoom" to roomName,
+                    "remoteCameraConnectionStatus" to status,
+                    "remoteCameraConnectionStatusAt" to FieldValue.serverTimestamp()
+                )
+            )
+            .addOnFailureListener { error ->
+                CameraDiagnostics.record(
+                    this@RemoteMediaService,
+                    "SESSION_STATUS_REPORT_FAILED",
+                    error.localizedMessage ?: error.javaClass.simpleName
+                )
+            }
     }
 
     private fun applyRemoteResolution(requested: String) {
