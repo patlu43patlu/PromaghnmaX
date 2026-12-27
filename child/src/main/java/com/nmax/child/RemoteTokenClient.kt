@@ -28,7 +28,7 @@ internal object RemoteTokenClient {
         val serverSlot: Int
     )
 
-    suspend fun request(pairingCode: String, role: String, feature: String, excludedServerSlots: List<Int> = emptyList(), preferredServerSlot: Int = 0): Session =
+    suspend fun request(pairingCode: String, role: String, feature: String, excludedServerSlots: List<Int> = emptyList(), preferredServerSlot: Int = 0, serverSlotStart: Int = 1, serverSlotEnd: Int = 15): Session =
         withContext(Dispatchers.IO) {
             require(pairingCode.matches(Regex("^[0-9]{8}$"))) { "Kode perangkat tidak valid." }
             require(role == "parent" || role == "child") { "Peran perangkat tidak valid." }
@@ -55,6 +55,8 @@ internal object RemoteTokenClient {
                     .put("feature", feature)
                     .put("excludedServerSlots", JSONArray(excludedServerSlots))
                     .put("preferredServerSlot", preferredServerSlot)
+                    .put("serverSlotStart", serverSlotStart)
+                    .put("serverSlotEnd", serverSlotEnd)
                     .toString()
                 connection.outputStream.use { it.write(requestBody.toByteArray(Charsets.UTF_8)) }
 
@@ -96,21 +98,29 @@ internal object RemoteTokenClient {
         role: String,
         feature: String,
         preferredServerSlot: Int = 0,
+        maxAttempts: Int = Int.MAX_VALUE,
+        serverSlotStart: Int = 1,
+        serverSlotEnd: Int = 15,
         connect: suspend (Session) -> T
     ): T {
         val excluded = linkedSetOf<Int>()
         var attempt = 0
-        while (true) {
+        var lastError: Throwable? = null
+        while (attempt < maxAttempts.coerceAtLeast(1)) {
             var session: Session? = null
             try {
-                session = request(pairingCode, role, feature, excluded.toList(), preferredServerSlot)
-                return connect(session)
+                return kotlinx.coroutines.withTimeout(10_000L) {
+                    session = request(pairingCode, role, feature, excluded.toList(), preferredServerSlot, serverSlotStart, serverSlotEnd)
+                    connect(session!!)
+                }
             } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+                lastError = timeout
                 if (session != null) excluded.add(session.serverSlot)
                 if (excluded.size >= 15) excluded.clear()
                 attempt++
-                delay(minOf(15_000L, 2_000L * attempt.coerceAtMost(7)))
+                if (attempt < maxAttempts) delay(150L)
             } catch (cancelled: CancellationException) {
+                lastError = cancelled
                 // LiveKit may surface a failed connection as CancellationException.
                 // Only propagate when the caller's coroutine was actually cancelled.
                 // Otherwise treat it as a server failure and try the next configured slot.
@@ -120,7 +130,9 @@ internal object RemoteTokenClient {
                 attempt++
                 delay(minOf(15_000L, 2_000L * attempt.coerceAtMost(7)))
             } catch (error: Throwable) {
+                lastError = error
                 val message = error.localizedMessage.orEmpty()
+                if (message.contains("no_livekit_server_available", ignoreCase = true) || message.contains("preferred_livekit_server_unavailable", ignoreCase = true)) throw error
                 val workerStatus = Regex("""Worker menolak permintaan \((\d+)\)""")
                     .find(message)?.groupValues?.getOrNull(1)?.toIntOrNull()
                 if (error is IllegalArgumentException ||
@@ -138,5 +150,6 @@ internal object RemoteTokenClient {
                 delay(minOf(15_000L, 2_000L * attempt.coerceAtMost(7)))
             }
         }
+        throw lastError ?: IllegalStateException("Koneksi remote gagal setelah ${maxAttempts.coerceAtLeast(1)} percobaan.")
     }
 }
