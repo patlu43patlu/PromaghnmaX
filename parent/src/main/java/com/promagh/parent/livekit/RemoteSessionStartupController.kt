@@ -3,6 +3,10 @@ package com.promagh.parent.livekit
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.VideoTrack
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -60,27 +64,19 @@ internal class RemoteSessionStartupController(
                     // may still answer RoomService APIs after its participant-minute
                     // allowance has been exhausted.
                     if (feature == "camera") {
+                        val sessionId = java.util.UUID.randomUUID().toString()
                         startCommand["remoteCameraServerSlot"] = selectedServerSlot
+                        startCommand["remoteCameraSessionId"] = sessionId
                         sendStartCommand(pairingCode, startCommand)
+                        awaitChildCameraReady(
+                            pairingCode = pairingCode,
+                            sessionId = sessionId,
+                            serverSlot = selectedServerSlot,
+                            roomName = session.room
+                        )
                     }
 
-                    val candidateRoom = connectRoom(
-                        pairingCode, session, feature, renderer, selectedServerSlot
-                    )
-                    if (feature == "camera") {
-                        try {
-                            // Treat the slot as usable only after the Child participant
-                            // actually joins this same Room. A healthy ListRooms API is
-                            // not enough when the project's participant-minute allowance
-                            // has been exhausted. If nmaX has failed over elsewhere, this
-                            // candidate is rejected and Parent advances to the same slot.
-                            awaitChildParticipant(candidateRoom, selectedServerSlot)
-                        } catch (error: Throwable) {
-                            disconnectRoom(candidateRoom)
-                            throw error
-                        }
-                    }
-                    candidateRoom
+                    connectRoom(pairingCode, session, feature, renderer, selectedServerSlot)
                 }
 
                 // Screen mirroring keeps its existing start ordering.
@@ -114,26 +110,46 @@ internal class RemoteSessionStartupController(
             }
         }
 
-    private suspend fun awaitChildParticipant(room: Room, serverSlot: Int) {
-        val joined = withTimeoutOrNull(CHILD_PARTICIPANT_WAIT_MS) {
-            while (true) {
-                val childJoined = room.remoteParticipants.values.any { participant ->
-                    participant.identity?.value?.startsWith("child-") == true
-                }
-                if (childJoined) return@withTimeoutOrNull true
-                delay(CHILD_PARTICIPANT_POLL_MS)
+    private suspend fun awaitChildCameraReady(
+        pairingCode: String,
+        sessionId: String,
+        serverSlot: Int,
+        roomName: String
+    ) {
+        val ready = withTimeoutOrNull(CHILD_CAMERA_READY_WAIT_MS) {
+            suspendCancellableCoroutine<Boolean> { continuation ->
+                val registration = FirebaseFirestore.getInstance()
+                    .collection("pairingCodes")
+                    .document(pairingCode)
+                    .addSnapshotListener { snapshot, error ->
+                        if (error != null) {
+                            if (continuation.isActive) continuation.resumeWithException(error)
+                            return@addSnapshotListener
+                        }
+                        if (snapshot == null || !snapshot.exists()) return@addSnapshotListener
+                        val reportedSession = snapshot.getString("remoteCameraConnectionSessionId")
+                        val reportedSlot = snapshot.getLong("remoteCameraConnectionServerSlot")?.toInt() ?: 0
+                        val reportedRoom = snapshot.getString("remoteCameraConnectionRoom")
+                        val status = snapshot.getString("remoteCameraConnectionStatus")
+                        if (reportedSession == sessionId && reportedSlot == serverSlot && reportedRoom == roomName) {
+                            when (status) {
+                                "ready" -> if (continuation.isActive) continuation.resume(true)
+                                "failed" -> if (continuation.isActive) continuation.resume(false)
+                            }
+                        }
+                    }
+                continuation.invokeOnCancellation { registration.remove() }
             }
         }
-        if (joined != true) {
+        if (ready != true) {
             throw IllegalStateException(
-                "nmaX tidak berhasil bergabung ke Server $serverSlot. Mencoba server berikutnya."
+                "nmaX belum mengonfirmasi kamera aktif pada Server $serverSlot dan room yang sama. Mencoba server berikutnya."
             )
         }
     }
 
     private companion object {
-        const val CHILD_PARTICIPANT_WAIT_MS = 22_000L
-        const val CHILD_PARTICIPANT_POLL_MS = 250L
+        const val CHILD_CAMERA_READY_WAIT_MS = 35_000L
     }
 
 }
