@@ -42,6 +42,12 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 
+// Diatur per peluncuran aplikasi (tidak disimpan permanen). Setelah panduan
+// selesai, izin Notifikasi/Galeri yang belum diberikan hanya diminta ulang
+// sekali. Tanpa batas ini, tombol Lewati atau izin yang ditolak permanen
+// membawa pengguna kembali ke langkah yang sama terus-menerus.
+private var permissionReentryPromptShown = false
+
 internal fun MainActivity.showPermissions() {
     val prefs = NmaxPreferences.get(this)
     childScreen = "permissions_${prefs.getInt("permission_step_index", 0)}"
@@ -68,16 +74,22 @@ internal fun MainActivity.showPermissions() {
         Build.VERSION.SDK_INT >= 23 &&
             checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
     }
-    if (prefs.getBoolean("permission_guide_done", false) && !permissionGuideActive &&
-        !notificationPermissionPending && !bluetoothPermissionPending && !galleryPermissionPending) {
-        showHome()
-        return
+
+    // Masuk ulang setelah panduan selesai, bukan dari panduan yang sedang berjalan.
+    val reentry = prefs.getBoolean("permission_guide_done", false) && !permissionGuideActive
+    if (reentry) {
+        val anyPending = notificationPermissionPending || bluetoothPermissionPending || galleryPermissionPending
+        if (!anyPending || permissionReentryPromptShown) {
+            showHome()
+            return
+        }
+        permissionReentryPromptShown = true
     }
     permissionGuideActive = true
     val steps = permissionSteps()
-    var index = if (prefs.getBoolean("permission_guide_done", false) && notificationPermissionPending) {
+    var index = if (reentry && notificationPermissionPending) {
         steps.indexOfFirst { it.title == "Notifikasi" }.coerceAtLeast(0)
-    } else if (prefs.getBoolean("permission_guide_done", false) && galleryPermissionPending) {
+    } else if (reentry && galleryPermissionPending) {
         steps.indexOfFirst { it.title == "Galeri Foto/Video" }.coerceAtLeast(0)
     } else {
         prefs.getInt("permission_step_index", 0)
@@ -93,6 +105,38 @@ internal fun MainActivity.showPermissions() {
     renderPermissionStep(steps, index)
 }
 
+/**
+ * Meminta izin runtime. Jika izin sudah ditolak permanen ("Jangan tanya lagi"),
+ * Android tidak akan menampilkan dialog lagi, sehingga tombol langsung membuka
+ * Info aplikasi nmaX agar izin dapat diaktifkan secara manual.
+ */
+internal fun MainActivity.requestPermissionsOrOpenSettings(permissions: Array<String>, requestCode: Int) {
+    if (permissions.isEmpty()) return
+    val prefs = NmaxPreferences.get(this)
+    val permanentlyDenied = permissions.any { permission ->
+        checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED &&
+            prefs.getBoolean("asked_$permission", false) &&
+            !shouldShowRequestPermissionRationale(permission)
+    }
+    if (permanentlyDenied) {
+        toast("Izin ditolak permanen. Aktifkan izin ini di Info aplikasi nmaX.")
+        openAppSettings()
+        return
+    }
+    val edit = prefs.edit()
+    permissions.forEach { edit.putBoolean("asked_$it", true) }
+    edit.apply()
+    requestPermissions(permissions, requestCode)
+}
+
+/** Akses Pembaca Notifikasi dianggap selesai bila penerusan diaktifkan dan akses Android sudah diberikan. */
+internal fun MainActivity.notificationReaderAccessGranted(): Boolean {
+    val component = ComponentName(this, ChildNotificationListenerService::class.java)
+    return Settings.Secure.getString(contentResolver, "enabled_notification_listeners").orEmpty()
+        .split(':')
+        .any { ComponentName.unflattenFromString(it) == component }
+}
+
 internal fun MainActivity.permissionSteps(): List<PermissionStep> {
     val fineLocation = { checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED }
     val coarseLocation = { checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED }
@@ -104,31 +148,37 @@ internal fun MainActivity.permissionSteps(): List<PermissionStep> {
     if (Build.VERSION.SDK_INT >= 33) {
         steps += PermissionStep("Notifikasi", "Agar pemberitahuan nmaX tampil.", "Izinkan",
             { checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED }) {
-            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 5103)
+            requestPermissionsOrOpenSettings(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 5103)
         }
     }
     steps += PermissionStep("Lokasi", "Untuk mengetahui lokasi perangkat.", "Izinkan",
         { fineLocation() || coarseLocation() }) {
-        requestPermissions(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION,
+        requestPermissionsOrOpenSettings(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION,
             android.Manifest.permission.ACCESS_COARSE_LOCATION), 5101)
     }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         steps += PermissionStep("Lokasi sepanjang waktu", "Agar lokasi dan nama Wi-Fi tetap terbaca saat nmaX tertutup.",
-            "Buka Pengaturan",
+            "Izinkan",
             { fineLocation() && checkSelfPermission(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED }) {
-            openLocationPermissionSettings()
+            // Android 10 ke atas menampilkan pilihan "Izinkan sepanjang waktu" dari
+            // permintaan ini dan mengarahkan ke halaman Lokasi aplikasi bila perlu.
+            if (fineLocation()) {
+                requestPermissions(arrayOf(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION), 5108)
+            } else {
+                requestPermissionsOrOpenSettings(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION), 5101)
+            }
         }
     }
     steps += PermissionStep("Status operator", "Untuk membaca nama operator seluler.", "Izinkan",
         { checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED }) {
-        requestPermissions(arrayOf(android.Manifest.permission.READ_PHONE_STATE), 5102)
+        requestPermissionsOrOpenSettings(arrayOf(android.Manifest.permission.READ_PHONE_STATE), 5102)
     }
     steps += PermissionStep("Kamera dan mikrofon", "Untuk video dan suara saat diminta Parent.", "Izinkan",
         { camera() && microphone() }) {
         val missing = mutableListOf<String>()
         if (!camera()) missing += android.Manifest.permission.CAMERA
         if (!microphone()) missing += android.Manifest.permission.RECORD_AUDIO
-        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 5104)
+        if (missing.isNotEmpty()) requestPermissionsOrOpenSettings(missing.toTypedArray(), 5104)
     }
     if (Build.VERSION.SDK_INT >= 33) {
         steps += PermissionStep(
@@ -149,7 +199,7 @@ internal fun MainActivity.permissionSteps(): List<PermissionStep> {
                 android.Manifest.permission.READ_MEDIA_VIDEO
             )
             if (Build.VERSION.SDK_INT >= 34) requested += "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
-            requestPermissions(requested.toTypedArray(), 5107)
+            requestPermissionsOrOpenSettings(requested.toTypedArray(), 5107)
         }
     } else {
         steps += PermissionStep(
@@ -158,7 +208,7 @@ internal fun MainActivity.permissionSteps(): List<PermissionStep> {
             "Izinkan",
             { checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED }
         ) {
-            requestPermissions(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), 5107)
+            requestPermissionsOrOpenSettings(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), 5107)
         }
     }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -229,7 +279,7 @@ internal fun MainActivity.permissionSteps(): List<PermissionStep> {
         ) {
             prefs.edit().putBoolean("bluetooth_connect_prompted", true).apply()
             if (checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), 5105)
+                requestPermissionsOrOpenSettings(arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), 5105)
             }
         }
     }
@@ -242,6 +292,19 @@ internal fun MainActivity.permissionSteps(): List<PermissionStep> {
         ) {
             restrictedSettingsOpened = true
             openAppSettings()
+        }
+    }
+    steps += PermissionStep(
+        "Pembaca Notifikasi",
+        "Opsional. Agar nmaX dapat meneruskan judul dan isi notifikasi aplikasi ke Parent yang terhubung. Penyaringan OTP dan kode keamanan bersifat upaya otomatis dan tidak menjamin semua kode sensitif terdeteksi.",
+        "Buka Pengaturan",
+        { prefs.getBoolean("notification_reader_consent", false) && notificationReaderAccessGranted() }
+    ) {
+        prefs.edit().putBoolean("notification_reader_consent", true).apply()
+        try { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        catch (_: Exception) {
+            prefs.edit().putBoolean("notification_reader_consent", false).apply()
+            toast("Pengaturan akses notifikasi Android tidak tersedia.")
         }
     }
     return steps

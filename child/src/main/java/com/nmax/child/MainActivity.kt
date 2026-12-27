@@ -393,7 +393,6 @@ class MainActivity : Activity() {
         content.removeAllViews()
         content.gravity = Gravity.CENTER
         content.setPadding(dp(22), dp(20), dp(22), dp(20))
-        val prefs = NmaxPreferences.get(this)
         val card = verticalCard().apply { setPadding(dp(20), dp(20), dp(20), dp(20)) }
         addProfileHeader(card, compact = false)
         card.addView(text("Selamat datang di nmaX", 19f, true).apply {
@@ -413,57 +412,6 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
         content.addView(secondaryButton("Diagnostik Remote Media") { showRemoteMediaDiagnostics() },
             LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
-        val notificationCard = verticalCard().apply {
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-        }
-        notificationCard.addView(text("Pembaca Notifikasi", 16f, true))
-        notificationCard.addView(text(
-            "Opsional. Jika diaktifkan, nmaX dapat meneruskan judul dan isi notifikasi aplikasi ke Parent yang terhubung. Izin khusus Android harus Anda aktifkan sendiri. Penyaringan OTP dan kode keamanan bersifat upaya otomatis dan tidak menjamin semua kode sensitif terdeteksi.",
-            12f
-        ))
-        val notificationListenerComponent = ComponentName(
-            this, ChildNotificationListenerService::class.java
-        )
-        val enabledNotificationListeners = Settings.Secure.getString(
-            contentResolver, "enabled_notification_listeners"
-        ).orEmpty().split(':')
-        val notificationAccessGranted = enabledNotificationListeners.any { entry ->
-            ComponentName.unflattenFromString(entry) == notificationListenerComponent
-        }
-        notificationCard.addView(text(
-            if (notificationAccessGranted) "Akses Android: aktif"
-            else "Akses Android: belum diaktifkan",
-            12f, notificationAccessGranted
-        ))
-        val forwardingEnabled = prefs.getBoolean("notification_reader_consent", false)
-        val notificationButtonText = when {
-            !forwardingEnabled -> "Atur akses Pembaca Notifikasi"
-            !notificationAccessGranted -> "Buka pengaturan akses notifikasi"
-            else -> "Nonaktifkan penerusan notifikasi"
-        }
-        notificationCard.addView(secondaryButton(notificationButtonText) {
-            val currentPrefs = NmaxPreferences.get(this)
-            if (currentPrefs.getBoolean("notification_reader_consent", false) &&
-                notificationAccessGranted
-            ) {
-                currentPrefs.edit().putBoolean("notification_reader_consent", false).apply()
-                toast("Penerusan notifikasi dinonaktifkan.")
-                showHome()
-            } else {
-                currentPrefs.edit().putBoolean("notification_reader_consent", true).apply()
-                notificationSettingsOpened = true
-                try {
-                    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                } catch (_: Exception) {
-                    notificationSettingsOpened = false
-                    currentPrefs.edit().putBoolean("notification_reader_consent", false).apply()
-                    toast("Pengaturan akses notifikasi Android tidak tersedia.")
-                }
-            }
-        }, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(10) })
-        content.addView(notificationCard, LinearLayout.LayoutParams(-1, -2).apply {
-            topMargin = dp(16)
-        })
         animateScreenEntrance()
     }
 
