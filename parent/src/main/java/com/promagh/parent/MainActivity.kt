@@ -930,6 +930,7 @@ class MainActivity : Activity() {
     internal val parentBackNavigationController: ParentBackNavigationController by lazy { createParentBackNavigationController() }
 
     override fun onBackPressed() {
+        if (notificationReaderPageOpen && parentNotificationReaderPage.handleSettingsBack()) return
         if (requiredPermissionsPageOpen) {
             parentRequiredPermissionsPage.release()
             requiredPermissionsPageOpen = false
