@@ -8,9 +8,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.TextView
 import com.promagh.parent.MainActivity
 import com.promagh.parent.sendRemoteCameraZoom
-import com.promagh.parent.switchCameraToTcp
+import com.promagh.parent.switchCameraTransport
 import io.livekit.android.renderer.TextureViewRenderer
 
 /** Builds the dedicated Live Camera control strip and owns its local fullscreen/zoom state. */
@@ -50,6 +51,30 @@ internal class RemoteCameraControlsPanel(
         controls.setBackgroundColor(Color.BLACK)
         page.addView(controls, LinearLayout.LayoutParams(-1, -2))
         controls.visibility = View.VISIBLE
+    }
+
+    /** Floating button over the video for choosing the network path. */
+    private fun attachTransportButton() {
+        val button = TextView(context).apply {
+            text = "Jalur"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            gravity = Gravity.CENTER
+            background = rounded(Color.argb(210, 20, 30, 44), 24)
+            contentDescription = "Pilih jalur TCP atau UDP"
+            elevation = dp(8).toFloat()
+            setOnClickListener {
+                AlertDialog.Builder(context)
+                    .setTitle("Jalur video")
+                    .setItems(arrayOf("Mode TCP (lebih stabil)", "Mode UDP (delay lebih kecil)")) { _, which ->
+                        (context as? MainActivity)?.switchCameraTransport(which == 0)
+                    }
+                    .show().also(styleDialog)
+            }
+        }
+        videoContainer.addView(button, FrameLayout.LayoutParams(dp(54), dp(42), Gravity.CENTER_VERTICAL or Gravity.START).apply {
+            marginStart = dp(8)
+        })
     }
 
     fun attach() {
@@ -119,20 +144,15 @@ internal class RemoteCameraControlsPanel(
             topMargin = dp(8)
         })
 
-        addControl("⋯", "Menu audio, flash, dan jalur") {
+        addControl("⋯", "Menu audio dan flash") {
             val options = arrayOf(
                 if (audioEnabled()) "Audio: Aktif" else "Audio: Mati",
-                if (flashEnabled()) "Flash: Aktif" else "Flash: Mati",
-                "Pindah ke Mode TCP"
+                if (flashEnabled()) "Flash: Aktif" else "Flash: Mati"
             )
             AlertDialog.Builder(context)
                 .setTitle("Kontrol Live Camera")
                 .setItems(options) { _, which ->
-                    when (which) {
-                        0 -> cameraActions.toggleAudio()
-                        1 -> cameraActions.toggleFlash()
-                        else -> (context as? MainActivity)?.switchCameraToTcp()
-                    }
+                    if (which == 0) cameraActions.toggleAudio() else cameraActions.toggleFlash()
                 }
                 .show().also(styleDialog)
         }
@@ -159,6 +179,7 @@ internal class RemoteCameraControlsPanel(
                 .show().also(styleDialog)
         }
         dockControls()
+        attachTransportButton()
         videoContainer.setOnClickListener {
             if (fullscreen) {
                 controls.visibility = if (controls.visibility == View.VISIBLE) View.GONE else View.VISIBLE
