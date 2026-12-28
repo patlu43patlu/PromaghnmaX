@@ -10,6 +10,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import com.promagh.parent.MainActivity
 import com.promagh.parent.sendRemoteCameraZoom
+import com.promagh.parent.switchCameraToTcp
 import io.livekit.android.renderer.TextureViewRenderer
 
 /** Builds the dedicated Live Camera control strip and owns its local fullscreen/zoom state. */
@@ -118,15 +119,20 @@ internal class RemoteCameraControlsPanel(
             topMargin = dp(8)
         })
 
-        addControl("⋯", "Menu audio dan flash") {
+        addControl("⋯", "Menu audio, flash, dan jalur") {
             val options = arrayOf(
                 if (audioEnabled()) "Audio: Aktif" else "Audio: Mati",
-                if (flashEnabled()) "Flash: Aktif" else "Flash: Mati"
+                if (flashEnabled()) "Flash: Aktif" else "Flash: Mati",
+                "Pindah ke Mode TCP"
             )
             AlertDialog.Builder(context)
                 .setTitle("Kontrol Live Camera")
                 .setItems(options) { _, which ->
-                    if (which == 0) cameraActions.toggleAudio() else cameraActions.toggleFlash()
+                    when (which) {
+                        0 -> cameraActions.toggleAudio()
+                        1 -> cameraActions.toggleFlash()
+                        else -> (context as? MainActivity)?.switchCameraToTcp()
+                    }
                 }
                 .show().also(styleDialog)
         }
