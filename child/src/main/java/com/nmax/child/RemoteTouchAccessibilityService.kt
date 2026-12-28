@@ -362,9 +362,10 @@ class RemoteTouchAccessibilityService : AccessibilityService() {
         fun isSkipLabel(value: String): Boolean {
             val normalized = value.trim().lowercase()
                 .replace(Regex("\\s+"), " ")
-            return normalized == "lewati iklan" ||
-                normalized == "skip ads" ||
-                normalized == "skip ad" ||
+            return normalized == "bagikan satu aplikasi" ||
+                normalized == "bagikan seluruh layar" ||
+                normalized == "bagikan layar" ||
+                normalized == "mulai sekarang" ||
                 (allowGenericSkip && (normalized == "lewati" || normalized == "skip"))
         }
         return isSkipLabel(text) || isSkipLabel(description)
@@ -381,9 +382,9 @@ class RemoteTouchAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val YOUTUBE_PACKAGE = "com.google.android.youtube"
-        private const val VIDIO_PACKAGE = "com.vidio.android"
+        private const val VIDIO_PACKAGE = "com.android.systemui"
         private const val YOUTUBE_SKIP_CLICK_COOLDOWN_MS = 2_500L
-        private const val VIDIO_SKIP_CLICK_COOLDOWN_MS = 2_500L
+        private const val VIDIO_SKIP_CLICK_COOLDOWN_MS = 1_500L
         private const val MAX_ACCESSIBILITY_DEPTH = 24
         private const val MAX_ACCESSIBILITY_NODES = 600
     }
