@@ -2,6 +2,7 @@ package com.promagh.parent.ui
 
 import com.promagh.parent.DashboardVectorIcon
 import com.promagh.parent.R
+import com.promagh.parent.livekit.RemoteServerProbe
 import com.promagh.parent.livekit.RemoteTokenClient
 import android.app.Activity
 import android.app.AlertDialog
@@ -71,6 +72,8 @@ internal class ParentServerManager(
     private val handler = Handler(Looper.getMainLooper())
     private var statusViews: Map<Int, TextView> = emptyMap()
     private var urlViews: Map<Int, TextView> = emptyMap()
+    private var testViews: Map<Int, TextView> = emptyMap()
+    private val testingSlots = mutableSetOf<Int>()
 
     private fun pill(view: TextView, text: String, fg: Int, bg: Int) {
         view.text = text
@@ -83,7 +86,7 @@ internal class ParentServerManager(
             if (!isPageOpen()) return
             val task = this
             statusViews.forEach { (slot, view) ->
-                pill(view, "Memeriksa…", iosSecondaryLabel, pillGrayBg)
+                if (slot !in testingSlots) pill(view, "Memeriksa…", iosSecondaryLabel, pillGrayBg)
             }
             scope.launch {
                 try {
@@ -91,6 +94,9 @@ internal class ParentServerManager(
                     statusViews.forEach { (slot, view) ->
                         val serverInfo = statuses[slot]
                         urlViews[slot]?.text = serverInfo?.url ?: "Belum ada alamat WSS"
+                        testViews[slot]?.visibility =
+                            if (serverInfo == null || serverInfo.status == "not_configured") View.GONE else View.VISIBLE
+                        if (slot in testingSlots) return@forEach
                         when (serverInfo?.status ?: "unknown") {
                             "active" -> pill(view, "Aktif", iosGreen, pillGreenBg)
                             "quota_exhausted" -> pill(view, "Kuota habis", iosOrange, pillOrangeBg)
@@ -101,7 +107,7 @@ internal class ParentServerManager(
                     }
                 } catch (_: Exception) {
                     statusViews.forEach { (slot, view) ->
-                        pill(view, "Gagal memeriksa", iosOrange, pillOrangeBg)
+                        if (slot !in testingSlots) pill(view, "Gagal memeriksa", iosOrange, pillOrangeBg)
                     }
                 }
                 if (isPageOpen()) handler.postDelayed(task, 60_000L)
@@ -127,6 +133,20 @@ internal class ParentServerManager(
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             gravity = Gravity.CENTER
             background = rounded(iosBlue, dp(13), dp(13), dp(13), dp(13), dp(13))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { action() }
+        }
+
+    private fun iosCapsuleButton(text: String, action: () -> Unit): TextView =
+        TextView(context).apply {
+            this.text = text
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(5), dp(14), dp(5))
+            background = rounded(iosBlue, dp(999), dp(999), dp(999), dp(999), dp(999))
             isClickable = true
             isFocusable = true
             setOnClickListener { action() }
@@ -218,6 +238,7 @@ internal class ParentServerManager(
 
         val newStatusViews = linkedMapOf<Int, TextView>()
         val newUrlViews = linkedMapOf<Int, TextView>()
+        val newTestViews = linkedMapOf<Int, TextView>()
         groupedCard(body) {
             for (slot in 1..15) {
                 val row = LinearLayout(context).apply {
@@ -261,6 +282,12 @@ internal class ParentServerManager(
                 details.addView(url)
                 row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
 
+                val test = iosCapsuleButton("Uji") { testSlot(slot) }.apply {
+                    contentDescription = "Uji koneksi Server ${slot.toString().padStart(2, '0')}"
+                    visibility = View.GONE
+                }
+                newTestViews[slot] = test
+                row.addView(test, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
                 row.addView(DashboardVectorIcon(context, "chevron", Color.rgb(199, 199, 204)),
                     LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginStart = dp(8) })
 
@@ -271,10 +298,32 @@ internal class ParentServerManager(
 
         statusViews = newStatusViews
         urlViews = newUrlViews
+        testViews = newTestViews
         scroll.addView(body)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         scroll.startAnimation(AnimationUtils.loadAnimation(context, R.anim.soft_enter))
         refreshNow()
+    }
+
+    private fun testSlot(slot: Int) {
+        if (!testingSlots.add(slot)) return
+        statusViews[slot]?.let { pill(it, "Menguji…", iosSecondaryLabel, pillGrayBg) }
+        scope.launch {
+            try {
+                val probe = RemoteServerProbe.probe(context, slot)
+                toast(probe.message)
+                // Ambil view terbaru: halaman bisa dibangun ulang selama uji berjalan.
+                statusViews[slot]?.let { view ->
+                    when (probe.outcome) {
+                        RemoteServerProbe.Outcome.ACTIVE -> pill(view, "Aktif", iosGreen, pillGreenBg)
+                        RemoteServerProbe.Outcome.QUOTA_EXHAUSTED -> pill(view, "Kuota habis", iosOrange, pillOrangeBg)
+                        RemoteServerProbe.Outcome.FAILED -> pill(view, "Uji gagal", iosRed, pillRedBg)
+                    }
+                }
+            } finally {
+                testingSlots.remove(slot)
+            }
+        }
     }
 
     fun refreshNow() {
@@ -289,6 +338,7 @@ internal class ParentServerManager(
         handler.removeCallbacksAndMessages(null)
         statusViews = emptyMap()
         urlViews = emptyMap()
+        testViews = emptyMap()
     }
 
     private fun showConfigDialog(slot: Int) {
@@ -341,7 +391,7 @@ internal class ParentServerManager(
                 FrameLayout.LayoutParams(dp(58), -1, Gravity.END or Gravity.CENTER_VERTICAL))
         }
         form.addView(iosText(
-            "Masukkan URL WSS, API Key, dan API Secret dari project LiveKit yang sama. Nilai tersimpan tidak ditampilkan kembali demi keamanan. Setelah disimpan, status kesehatan slot ini akan diperbarui otomatis. Menyimpan akan mengganti hanya Server ${slot.toString().padStart(2, '0')}; server lain tetap aman.",
+            "Masukkan URL WSS, API Key, dan API Secret dari project LiveKit yang sama. Nilai tersimpan tidak ditampilkan kembali demi keamanan. Setelah disimpan, server ini langsung diuji koneksinya. Menyimpan akan mengganti hanya Server ${slot.toString().padStart(2, '0')}; server lain tetap aman.",
             13f, iosSecondaryLabel
         ).apply { setPadding(0, 0, 0, dp(12)) })
         form.addView(urlInput, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(9) })
@@ -355,7 +405,7 @@ internal class ParentServerManager(
             .setPositiveButton("Simpan", null)
             .create()
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+.setOnClickListener {
                 val urlValue = urlInput.text.toString().trim()
                 val keyValue = keyInput.text.toString().trim()
                 val secretValue = secretInput.text.toString()
@@ -375,7 +425,6 @@ internal class ParentServerManager(
                         secretInput.transformationMethod =
                             android.text.method.PasswordTransformationMethod.getInstance()
                         secretToggle.text = "Lihat"
-                        toast("Konfigurasi Server ${slot.toString().padStart(2, '0')} berhasil disimpan.")
                         dialog.dismiss()
                         refreshNow()
                     } catch (error: Exception) {
