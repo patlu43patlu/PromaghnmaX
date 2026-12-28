@@ -1,19 +1,16 @@
 package com.promagh.parent
 
-import android.os.Handler
-import android.os.Looper
-import com.google.firebase.firestore.FieldValue
 import io.livekit.android.room.Room
 import livekit.LivekitRtc
 
 /**
  * Experimental: asks the LiveKit server to move this Parent's media to TCP or back to UDP.
  * Uses LiveKit's test scenarios, so re-check it after every SDK upgrade.
+ * It never sends a camera command, so it cannot switch the nmaX camera on by itself.
  */
 internal fun MainActivity.switchCameraTransport(useTcp: Boolean) {
     val room = remoteRoom
-    val code = remoteSessionCode
-    if (room == null || code == null) {
+    if (room == null) {
         toast("Kamera belum tersambung.")
         return
     }
@@ -33,14 +30,5 @@ internal fun MainActivity.switchCameraTransport(useTcp: Boolean) {
         return
     }
     remoteStatusView?.text = "Memindahkan jalur ke $label..."
-    // nmaX may stop its camera while Parent reconnects, so ask it to start again.
-    Handler(Looper.getMainLooper()).postDelayed({
-        if (remoteSessionCode != code) return@postDelayed
-        db.collection("pairingCodes").document(code).update(
-            mapOf(
-                "remoteCameraCommand" to "start",
-                "remoteCameraCommandAt" to FieldValue.serverTimestamp()
-            )
-        )
-    }, 4_000L)
+    toast("Kalau gambar tidak muncul lagi, tutup lalu buka ulang Live Camera.")
 }
