@@ -132,20 +132,6 @@ internal class ParentServerManager(
             setOnClickListener { action() }
         }
 
-    private fun iosCapsuleButton(text: String, action: () -> Unit): TextView =
-        TextView(context).apply {
-            this.text = text
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(dp(14), dp(5), dp(14), dp(5))
-            background = rounded(iosBlue, dp(999), dp(999), dp(999), dp(999), dp(999))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { action() }
-        }
-
     /** A flat, borderless, white "grouped" card — rows are added by [content]. */
     private fun groupedCard(parent: LinearLayout, content: LinearLayout.() -> Unit) {
         val box = LinearLayout(context).apply {
@@ -355,7 +341,7 @@ internal class ParentServerManager(
                 FrameLayout.LayoutParams(dp(58), -1, Gravity.END or Gravity.CENTER_VERTICAL))
         }
         form.addView(iosText(
-            "Masukkan URL WSS, API Key, dan API Secret dari project LiveKit yang sama. Nilai tersimpan tidak ditampilkan kembali demi keamanan. Setelah disimpan, server ini langsung diuji koneksinya. Menyimpan akan mengganti hanya Server ${slot.toString().padStart(2, '0')}; server lain tetap aman.",
+            "Masukkan URL WSS, API Key, dan API Secret dari project LiveKit yang sama. Nilai tersimpan tidak ditampilkan kembali demi keamanan. Setelah disimpan, status kesehatan slot ini akan diperbarui otomatis. Menyimpan akan mengganti hanya Server ${slot.toString().padStart(2, '0')}; server lain tetap aman.",
             13f, iosSecondaryLabel
         ).apply { setPadding(0, 0, 0, dp(12)) })
         form.addView(urlInput, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(9) })
