@@ -391,7 +391,7 @@ internal class ParentServerManager(
                 FrameLayout.LayoutParams(dp(58), -1, Gravity.END or Gravity.CENTER_VERTICAL))
         }
         form.addView(iosText(
-            "Masukkan URL WSS, API Key, dan API Secret dari project LiveKit yang sama. Nilai tersimpan tidak ditampilkan kembali demi keamanan. Setelah disimpan, server ini langsung diuji koneksinya. Menyimpan akan mengganti hanya Server ${slot.toString().padStart(2, '0')}; server lain tetap aman.",
+            "Masukkan URL WSS, API Key, dan API Secret dari project LiveKit yang sama. Nilai tersimpan tidak ditampilkan kembali demi keamanan. Setelah disimpan, status server akan dimuat ulang. Menyimpan akan mengganti hanya Server ${slot.toString().padStart(2, '0')}; server lain tetap aman.",
             13f, iosSecondaryLabel
         ).apply { setPadding(0, 0, 0, dp(12)) })
         form.addView(urlInput, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(9) })
@@ -405,7 +405,7 @@ internal class ParentServerManager(
             .setPositiveButton("Simpan", null)
             .create()
         dialog.setOnShowListener {
-.setOnClickListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val urlValue = urlInput.text.toString().trim()
                 val keyValue = keyInput.text.toString().trim()
                 val secretValue = secretInput.text.toString()
