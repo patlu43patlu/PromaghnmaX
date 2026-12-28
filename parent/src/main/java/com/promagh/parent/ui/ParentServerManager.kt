@@ -2,7 +2,6 @@ package com.promagh.parent.ui
 
 import com.promagh.parent.DashboardVectorIcon
 import com.promagh.parent.R
-import com.promagh.parent.livekit.RemoteServerProbe
 import com.promagh.parent.livekit.RemoteTokenClient
 import android.app.Activity
 import android.app.AlertDialog
@@ -72,8 +71,6 @@ internal class ParentServerManager(
     private val handler = Handler(Looper.getMainLooper())
     private var statusViews: Map<Int, TextView> = emptyMap()
     private var urlViews: Map<Int, TextView> = emptyMap()
-    private var testViews: Map<Int, TextView> = emptyMap()
-    private val testingSlots = mutableSetOf<Int>()
 
     private fun pill(view: TextView, text: String, fg: Int, bg: Int) {
         view.text = text
@@ -86,7 +83,7 @@ internal class ParentServerManager(
             if (!isPageOpen()) return
             val task = this
             statusViews.forEach { (slot, view) ->
-                if (slot !in testingSlots) pill(view, "Memeriksa…", iosSecondaryLabel, pillGrayBg)
+                pill(view, "Memeriksa…", iosSecondaryLabel, pillGrayBg)
             }
             scope.launch {
                 try {
@@ -94,9 +91,6 @@ internal class ParentServerManager(
                     statusViews.forEach { (slot, view) ->
                         val serverInfo = statuses[slot]
                         urlViews[slot]?.text = serverInfo?.url ?: "Belum ada alamat WSS"
-                        testViews[slot]?.visibility =
-                            if (serverInfo == null || serverInfo.status == "not_configured") View.GONE else View.VISIBLE
-                        if (slot in testingSlots) return@forEach
                         when (serverInfo?.status ?: "unknown") {
                             "active" -> pill(view, "Aktif", iosGreen, pillGreenBg)
                             "quota_exhausted" -> pill(view, "Kuota habis", iosOrange, pillOrangeBg)
@@ -107,7 +101,7 @@ internal class ParentServerManager(
                     }
                 } catch (_: Exception) {
                     statusViews.forEach { (slot, view) ->
-                        if (slot !in testingSlots) pill(view, "Gagal memeriksa", iosOrange, pillOrangeBg)
+                        pill(view, "Gagal memeriksa", iosOrange, pillOrangeBg)
                     }
                 }
                 if (isPageOpen()) handler.postDelayed(task, 60_000L)
@@ -238,7 +232,6 @@ internal class ParentServerManager(
 
         val newStatusViews = linkedMapOf<Int, TextView>()
         val newUrlViews = linkedMapOf<Int, TextView>()
-        val newTestViews = linkedMapOf<Int, TextView>()
         groupedCard(body) {
             for (slot in 1..15) {
                 val row = LinearLayout(context).apply {
@@ -282,12 +275,6 @@ internal class ParentServerManager(
                 details.addView(url)
                 row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
 
-                val test = iosCapsuleButton("Uji") { testSlot(slot) }.apply {
-                    contentDescription = "Uji koneksi Server ${slot.toString().padStart(2, '0')}"
-                    visibility = View.GONE
-                }
-                newTestViews[slot] = test
-                row.addView(test, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
                 row.addView(DashboardVectorIcon(context, "chevron", Color.rgb(199, 199, 204)),
                     LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginStart = dp(8) })
 
@@ -298,32 +285,10 @@ internal class ParentServerManager(
 
         statusViews = newStatusViews
         urlViews = newUrlViews
-        testViews = newTestViews
         scroll.addView(body)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         scroll.startAnimation(AnimationUtils.loadAnimation(context, R.anim.soft_enter))
         refreshNow()
-    }
-
-    private fun testSlot(slot: Int) {
-        if (!testingSlots.add(slot)) return
-        statusViews[slot]?.let { pill(it, "Menguji…", iosSecondaryLabel, pillGrayBg) }
-        scope.launch {
-            try {
-                val probe = RemoteServerProbe.probe(context, slot)
-                toast(probe.message)
-                // Ambil view terbaru: halaman bisa dibangun ulang selama uji berjalan.
-                statusViews[slot]?.let { view ->
-                    when (probe.outcome) {
-                        RemoteServerProbe.Outcome.ACTIVE -> pill(view, "Aktif", iosGreen, pillGreenBg)
-                        RemoteServerProbe.Outcome.QUOTA_EXHAUSTED -> pill(view, "Kuota habis", iosOrange, pillOrangeBg)
-                        RemoteServerProbe.Outcome.FAILED -> pill(view, "Uji gagal", iosRed, pillRedBg)
-                    }
-                }
-            } finally {
-                testingSlots.remove(slot)
-            }
-        }
     }
 
     fun refreshNow() {
@@ -338,7 +303,6 @@ internal class ParentServerManager(
         handler.removeCallbacksAndMessages(null)
         statusViews = emptyMap()
         urlViews = emptyMap()
-        testViews = emptyMap()
     }
 
     private fun showConfigDialog(slot: Int) {
@@ -398,50 +362,13 @@ internal class ParentServerManager(
         form.addView(keyInput, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(9) })
         form.addView(secretContainer, LinearLayout.LayoutParams(-1, dp(50)))
         lateinit var dialog: AlertDialog
-        lateinit var testButton: View
-        // Menguji konfigurasi yang sudah tersimpan, bukan isian di form.
-        testButton = iosFilledButton("Uji koneksi") {
-            testButton.isEnabled = false
-            testButton.alpha = 0.5f
-            val saveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-            saveButton.isEnabled = false
-            toast("Menguji koneksi Server ${slot.toString().padStart(2, '0')}…")
-            scope.launch {
-                val probe = RemoteServerProbe.probe(context, slot)
-                toast(probe.message)
-                testButton.isEnabled = true
-                testButton.alpha = 1f
-                saveButton.isEnabled = true
-                if (probe.outcome != RemoteServerProbe.Outcome.FAILED) refreshNow()
-            }
-        }
-        form.addView(testButton, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(10) })
-
         dialog = AlertDialog.Builder(context)
             .setTitle("Konfigurasi Server ${slot.toString().padStart(2, '0')}")
             .setView(form)
-            .setNeutralButton("Reset penanda kuota", null)
             .setNegativeButton("Batal", null)
             .setPositiveButton("Simpan", null)
             .create()
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                val resetButton = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
-                resetButton.isEnabled = false
-                resetButton.text = "Mereset…"
-                scope.launch {
-                    try {
-                        RemoteTokenClient.resetServerStatus(slot)
-                        toast("Penanda kuota Server ${slot.toString().padStart(2, '0')} direset. Server akan diuji kembali saat koneksi berikutnya.")
-                        dialog.dismiss()
-                        refreshNow()
-                    } catch (error: Exception) {
-                        resetButton.isEnabled = true
-                        resetButton.text = "Reset penanda kuota"
-                        toast(error.localizedMessage ?: "Gagal mereset status server.")
-                    }
-                }
-            }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val urlValue = urlInput.text.toString().trim()
                 val keyValue = keyInput.text.toString().trim()
@@ -452,7 +379,6 @@ internal class ParentServerManager(
                 }
                 val saveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                 saveButton.isEnabled = false
-                testButton.isEnabled = false
                 saveButton.text = "Menyimpan…"
                 scope.launch {
                     try {
@@ -463,15 +389,11 @@ internal class ParentServerManager(
                         secretInput.transformationMethod =
                             android.text.method.PasswordTransformationMethod.getInstance()
                         secretToggle.text = "Lihat"
-                        toast("Konfigurasi Server ${slot.toString().padStart(2, '0')} tersimpan. Menguji koneksi…")
-                        saveButton.text = "Menguji…"
-                        val probe = RemoteServerProbe.probe(context, slot)
-                        toast(probe.message)
+                        toast("Konfigurasi Server ${slot.toString().padStart(2, '0')} berhasil disimpan.")
                         dialog.dismiss()
                         refreshNow()
                     } catch (error: Exception) {
                         saveButton.isEnabled = true
-                        testButton.isEnabled = true
                         saveButton.text = "Simpan"
                         toast(error.localizedMessage ?: "Gagal menyimpan konfigurasi server.")
                     }
