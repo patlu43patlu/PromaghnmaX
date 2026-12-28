@@ -68,6 +68,8 @@ dependencies {
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
     implementation("io.livekit:livekit-android:2.30.0")
+    // Needed to build LiveKit protocol messages (Mode TCP). Gradle keeps the newest version in use.
+    implementation("com.google.protobuf:protobuf-javalite:3.25.5")
     implementation("com.google.android.gms:play-services-auth:21.4.0")
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
