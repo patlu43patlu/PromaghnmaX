@@ -10,6 +10,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.promagh.parent.MainActivity
+import com.promagh.parent.sendRemoteCameraStop
 import com.promagh.parent.sendRemoteCameraZoom
 import com.promagh.parent.switchCameraTransport
 import io.livekit.android.renderer.TextureViewRenderer
@@ -173,6 +174,7 @@ internal class RemoteCameraControlsPanel(
                 .setNegativeButton("Batal", null)
                 .setPositiveButton("Keluar") { _, _ ->
                     restoreSystemUi()
+                    (context as? MainActivity)?.sendRemoteCameraStop()
                     closeRoom()
                     showDashboard()
                 }
