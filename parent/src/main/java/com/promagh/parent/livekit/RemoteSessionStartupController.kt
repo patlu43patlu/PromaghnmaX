@@ -1,5 +1,6 @@
 package com.promagh.parent.livekit
 
+import android.content.Context
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.VideoTrack
@@ -37,14 +38,25 @@ internal class RemoteSessionStartupController(
         scope.launch {
             var batchStart = 1
             var batchEnd = 3
+            val memory = renderer.context.getSharedPreferences(SERVER_MEMORY, Context.MODE_PRIVATE)
             try {
                 if (feature == "camera") onConnectionStarted()
                 var selectedServerSlot = 0
+                // The camera server that worked last is tried first for a few hours,
+                // so an exhausted earlier server does not delay every session.
+                val remembered = if (
+                    feature == "camera" &&
+                    System.currentTimeMillis() - memory.getLong(KEY_SAVED_AT, 0L) < SERVER_MEMORY_MS
+                ) {
+                    memory.getInt(KEY_SLOT, 0).takeIf { it in 1..15 }
+                } else {
+                    null
+                }
                 // Camera retries always align to fixed groups: 1–3, 4–6, 7–9,
                 // 10–12, and 13–15. A preferred slot inside a group must never
                 // shift that group's boundaries (for example, slot 2 still means 1–3).
                 batchStart = if (feature == "camera") {
-                    val preferred = preferredServerSlot().coerceIn(1, 15)
+                    val preferred = remembered ?: preferredServerSlot().coerceIn(1, 15)
                     ((preferred - 1) / 3) * 3 + 1
                 } else {
                     1
@@ -53,9 +65,15 @@ internal class RemoteSessionStartupController(
                 val room: Room
                 if (feature == "camera") {
                     var connected: Room? = null
+                    val group = (batchStart..batchEnd).toList()
+                    val order = if (remembered != null) {
+                        listOf(remembered) + group.filter { it != remembered }
+                    } else {
+                        group
+                    }
                     // One slot at a time: Parent joins, sends START, then waits for
                     // the Child. Any of those failing moves on to the next slot.
-                    for (slot in batchStart..batchEnd) {
+                    for (slot in order) {
                         val candidate = try {
                             RemoteTokenClient.connectWithFailover(
                                 pairingCode = pairingCode,
@@ -86,6 +104,10 @@ internal class RemoteSessionStartupController(
                         if (joined) {
                             connected = candidate
                             selectedServerSlot = slot
+                            memory.edit()
+                                .putInt(KEY_SLOT, slot)
+                                .putLong(KEY_SAVED_AT, System.currentTimeMillis())
+                                .apply()
                             break
                         }
                         disconnectRoom(candidate)
@@ -114,6 +136,8 @@ internal class RemoteSessionStartupController(
             } catch (error: Throwable) {
                 if (error is CancellationException) return@launch
                 if (feature == "camera" && error.localizedMessage.orEmpty().contains("livekit_batch_exhausted")) {
+                    // Forget the remembered server so "Coba Lagi" can move to the next group.
+                    memory.edit().clear().apply()
                     val nextBatch = batchStart + 3
                     onBatchExhausted(nextBatch)
                     val message = if (nextBatch <= 15) {
@@ -142,6 +166,10 @@ internal class RemoteSessionStartupController(
     private companion object {
         const val CAMERA_CHILD_RESPONSE_TIMEOUT_MS = 10_000L
         const val CHILD_PARTICIPANT_POLL_MS = 250L
+        const val SERVER_MEMORY = "camera_server_memory"
+        const val KEY_SLOT = "slot"
+        const val KEY_SAVED_AT = "saved_at"
+        const val SERVER_MEMORY_MS = 6 * 60 * 60 * 1000L
     }
 
 }
