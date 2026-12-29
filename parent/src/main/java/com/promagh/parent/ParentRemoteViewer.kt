@@ -169,7 +169,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 internal fun MainActivity.openRemoteViewer(feature: String = "camera") {
-    if (feature != "camera" && feature != "screen") return
+    if (feature != "camera" && feature != "screen" && feature != "agora_screen") return
     val code = selectedChildCode
     if (code.isNullOrBlank()) {
         toast("Belum ada perangkat Child yang terhubung.")
@@ -177,6 +177,14 @@ internal fun MainActivity.openRemoteViewer(feature: String = "camera") {
     }
     if (remotePageOpen) {
         toast("Halaman Remote Camera sudah terbuka.")
+        return
+    }
+
+    // Agora Screen Mirror is a separate feature; the existing "screen" route remains LiveKit.
+    if (feature == "agora_screen") {
+        startActivity(Intent(this, AgoraScreenMirrorViewerActivity::class.java).apply {
+            putExtra(AgoraScreenMirrorViewerActivity.EXTRA_PAIRING_CODE, code)
+        })
         return
     }
 
