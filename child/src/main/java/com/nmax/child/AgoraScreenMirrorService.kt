@@ -147,7 +147,7 @@ class AgoraScreenMirrorService : Service() {
                 val command = snapshot.getString("remoteScreenCommand")
                 val commandAtMs = snapshot.getTimestamp("remoteScreenCommandAt")?.toDate()?.time ?: return@addSnapshotListener
                 // Ignore cached stop commands that belong to a previous session.
-                if (command == "agora_screen_off" && commandAtMs > sessionStartedAtMs) {
+                if (command == "screen_off" && commandAtMs > sessionStartedAtMs) {
                     Log.i(TAG, "Stopping for current-session screen_off command.")
                     stopSelf()
                 }
