@@ -155,6 +155,8 @@ class AgoraScreenMirrorViewerActivity : Activity() {
 
     private fun sendScreenCommand(code: String, command: String) {
         if (command == "screen_on") requestedChild = true
+        // Matching server timestamps mark Agora using only fields already allowed by Firestore Rules.
+        // Agora captureAudio remains disabled; audio_on is only an internal provider marker.
         FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
             .update(
                 "remoteScreenCommand", command,
