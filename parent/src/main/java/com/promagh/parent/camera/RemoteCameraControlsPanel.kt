@@ -306,7 +306,7 @@ internal class RemoteCameraControlsPanel(
             if (enabled) {
                 toolbar.visibility = View.GONE
                 status.visibility = View.GONE
-                resolutionButton.visibility = View.GONE
+                
                 (controls.parent as? ViewGroup)?.removeView(controls)
                 controls.setBackgroundColor(Color.TRANSPARENT)
                 videoContainer.addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
