@@ -7,9 +7,11 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupWindow
@@ -43,6 +45,9 @@ internal class RemoteCameraControlsPanel(
 ) {
     private val originalSystemUi = (context as? android.app.Activity)
         ?.window?.decorView?.systemUiVisibility ?: 0
+    private val originalCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        (context as? android.app.Activity)?.window?.attributes?.layoutInDisplayCutoutMode ?: 0
+    } else 0
     private var fullscreen = false
     private var fullscreenChevron: View? = null
     private var transportButton: View? = null
@@ -52,7 +57,25 @@ internal class RemoteCameraControlsPanel(
 
     fun restoreSystemUi() {
         menuPopup?.dismiss()
+        setUseCutoutArea(false)
         (context as? android.app.Activity)?.window?.decorView?.systemUiVisibility = originalSystemUi
+    }
+
+    /** Lets the picture reach behind the camera notch, so no black strip stays in fullscreen. */
+    private fun setUseCutoutArea(enabled: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        val window = (context as? android.app.Activity)?.window ?: return
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = if (enabled) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            } else originalCutoutMode
+        }
+    }
+
+    /** Fullscreen crops the sides like a phone camera app; normal view goes back to the usual scaling. */
+    private fun setFillPicture(fill: Boolean) {
+        val view = renderer() ?: return
+        (context as? MainActivity)?.remoteVideoTrackController?.applyScreenScaling(view, fill)
     }
 
     /** Places the control strip below the video in normal (non-fullscreen) mode. */
@@ -236,15 +259,19 @@ internal class RemoteCameraControlsPanel(
             fullscreen = enabled
             menuPopup?.dismiss()
             val activity = context as? android.app.Activity ?: return
+            setUseCutoutArea(enabled)
             activity.window.decorView.systemUiVisibility = if (enabled) {
                 View.SYSTEM_UI_FLAG_FULLSCREEN or
                     View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
                     View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
             } else originalSystemUi
             activity.window.statusBarColor = Color.BLACK
             activity.window.navigationBarColor = Color.BLACK
             setOverlayButtonsVisible(!enabled)
+            setFillPicture(enabled)
             if (enabled) {
                 toolbar.visibility = View.GONE
                 status.visibility = View.GONE
@@ -272,7 +299,7 @@ internal class RemoteCameraControlsPanel(
         }
         fullscreenChevron = chevron
         videoContainer.addView(chevron, FrameLayout.LayoutParams(dp(46), dp(42), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-            topMargin = dp(8)
+            topMargin = dp(36)
         })
 
         addControl("more", "Menu", "Menu audio dan flash", false) { showMenu(it) }
