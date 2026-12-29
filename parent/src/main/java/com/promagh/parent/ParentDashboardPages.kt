@@ -186,6 +186,7 @@ internal fun MainActivity.homePage(body: LinearLayout) {
         onRecentAppsRow = { row -> recentAppsRow = row },
         onOpenCamera = { openRemoteViewer("camera") },
         onOpenScreen = { openRemoteViewer("screen") },
+        onOpenAgoraScreen = { openRemoteViewer("agora_screen") },
         onOpenAudio = { remoteAudioSessionController.open() },
         onOpenRemoteMedia = { openRemoteMediaPage() }
     )
