@@ -253,6 +253,19 @@ internal fun MainActivity.openRemoteViewer(feature: String = "camera") {
     remoteResolutionButton = videoSurface.resolutionButton
     remoteBufferSpinner = videoSurface.bufferingSpinner
     if (feature == "screen") {
+        // Added before the navigation bar so its close button stays reachable.
+        com.promagh.parent.ui.ScreenSearchOverlay(
+            context = this,
+            blue = blue,
+            dp = ::dp,
+            rounded = { color, radius -> rounded(color, radius) },
+            childName = selectedChildName,
+            onRetry = {
+                closeRemoteRoom()
+                showDashboard()
+                openRemoteViewer("screen")
+            }
+        ).attach(videoContainer, status)
         RemoteScreenNavigationBar(
             context = this,
             dp = ::dp,
