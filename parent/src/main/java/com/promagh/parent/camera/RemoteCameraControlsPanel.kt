@@ -122,7 +122,10 @@ internal class RemoteCameraControlsPanel(
         }
     }
 
-    /** Volume-style popup right above the menu button: audio on top, flash below. */
+    /**
+     * Volume-style popup right above the menu button: audio on top, flash below.
+     * Only the menu button (or changing fullscreen) closes it.
+     */
     private fun showMenu(anchor: View) {
         menuPopup?.let {
             if (it.isShowing) {
@@ -138,9 +141,10 @@ internal class RemoteCameraControlsPanel(
                 it.setStroke(dp(1), Color.argb(60, 255, 255, 255))
             }
         }
+        // Not focusable and not outside-touchable: taps elsewhere leave it open.
         val popup = PopupWindow(column, dp(46), ViewGroup.LayoutParams.WRAP_CONTENT, false).apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            isOutsideTouchable = true
+            isOutsideTouchable = false
         }
 
         fun addItem(kind: String, name: String, on: Boolean, available: Boolean, action: () -> Unit) {
@@ -157,18 +161,27 @@ internal class RemoteCameraControlsPanel(
                     setTextColor(Color.WHITE)
                     gravity = Gravity.CENTER
                 })
-                if (available) {
-                    setOnClickListener {
-                        popup.dismiss()
-                        action()
-                    }
-                }
+                if (available) setOnClickListener { action() }
             }
             column.addView(item, LinearLayout.LayoutParams(dp(46), dp(48)))
         }
 
-        addItem("audio", "Audio", audioEnabled(), true) { cameraActions.toggleAudio() }
-        addItem("flash", "Flash", flashEnabled(), !cameraActions.isFrontCamera) { cameraActions.toggleFlash() }
+        // Audio and flash change only after the command is accepted, so redraw when they do.
+        var shown: Triple<Boolean, Boolean, Boolean>? = null
+        val refresh = object : Runnable {
+            override fun run() {
+                val state = Triple(audioEnabled(), flashEnabled(), cameraActions.isFrontCamera)
+                if (state != shown) {
+                    shown = state
+                    column.removeAllViews()
+                    addItem("audio", "Audio", state.first, true) { cameraActions.toggleAudio() }
+                    addItem("flash", "Flash", state.second, !state.third) { cameraActions.toggleFlash() }
+                }
+                column.postDelayed(this, 250L)
+            }
+        }
+        refresh.run()
+        popup.setOnDismissListener { column.removeCallbacks(refresh) }
 
         column.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         val location = IntArray(2)
@@ -179,6 +192,9 @@ internal class RemoteCameraControlsPanel(
             location[0] + (anchor.width - dp(46)) / 2,
             location[1] - column.measuredHeight - dp(8)
         )
+        // Callbacks posted before the popup had a window only start now.
+        column.removeCallbacks(refresh)
+        column.post(refresh)
         menuPopup = popup
     }
 
@@ -341,7 +357,10 @@ internal class RemoteCameraControlsPanel(
         })
         videoContainer.setOnClickListener {
             if (fullscreen) {
-                controls.visibility = if (controls.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                val hide = controls.visibility == View.VISIBLE
+                // The popup belongs to the menu button, so it goes when the buttons hide.
+                if (hide) menuPopup?.dismiss()
+                controls.visibility = if (hide) View.GONE else View.VISIBLE
             }
         }
     }
