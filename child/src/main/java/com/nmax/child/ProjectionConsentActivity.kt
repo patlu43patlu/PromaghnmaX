@@ -125,4 +125,11 @@ class ProjectionConsentActivity : Activity() {
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
+
+    companion object {
+        const val EXTRA_SESSION_COMMAND_AT_MS = "agora_screen_session_command_at_ms"
+        const val EXTRA_PROVIDER = "screen_mirror_provider"
+        const val PROVIDER_LIVEKIT = "livekit"
+        const val PROVIDER_AGORA = "agora"
+    }
 }
