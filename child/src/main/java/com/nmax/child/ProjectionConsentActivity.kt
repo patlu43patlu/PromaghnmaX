@@ -24,42 +24,43 @@ class ProjectionConsentActivity : Activity() {
         beginConsentFlow()
     }
 
+    private val provider: String
+        get() = intent.getStringExtra(EXTRA_PROVIDER) ?: PROVIDER_LIVEKIT
+
     private fun beginConsentFlow() {
-        // First reuse the current projection. A temporary LiveKit disconnect or
-        // mobile-network handover must not cause a fresh Android consent popup.
-        if (ScreenMirrorService.tryReuseActiveSessionForParentRequest()) {
+        // Preserve LiveKit's existing projection reuse. Agora is a separate
+        // transport and always obtains a fresh MediaProjection consent.
+        if (provider == PROVIDER_LIVEKIT &&
+            ScreenMirrorService.tryReuseActiveSessionForParentRequest()) {
             finishQuietly()
             return
         }
 
-        // A fresh consent dialog is required only when the existing projection
-        // is no longer usable (service stopped, capture revoked, or Room disconnected).
-        if (isScreenMirrorServiceRunning()) {
-            val stopIntent = Intent(this, ScreenMirrorService::class.java).apply {
-                action = ScreenMirrorService.ACTION_STOP
-            }
-            try {
-                startService(stopIntent)
-            } catch (_: Exception) {
-                stopService(stopIntent)
-            }
+        if (isAnyScreenMirrorServiceRunning()) {
+            stopOldScreenMirrorServices()
             waitForOldServiceToStop(0)
         } else {
             launchSystemConsent()
         }
     }
 
+    private fun stopOldScreenMirrorServices() {
+        // stopService does not instantiate a service that is not running.
+        stopService(Intent(this, ScreenMirrorService::class.java))
+        stopService(Intent(this, AgoraScreenMirrorService::class.java))
+    }
+
     @Suppress("DEPRECATION")
-    private fun isScreenMirrorServiceRunning(): Boolean {
+    private fun isAnyScreenMirrorServiceRunning(): Boolean {
         val manager = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-        return manager.getRunningServices(Int.MAX_VALUE).any {
-            it.service.className == ScreenMirrorService::class.java.name
-        }
+        val running = manager.getRunningServices(Int.MAX_VALUE).map { it.service.className }.toSet()
+        return ScreenMirrorService::class.java.name in running ||
+            AgoraScreenMirrorService::class.java.name in running
     }
 
     private fun waitForOldServiceToStop(attempt: Int) {
         if (isFinishing || finished) return
-        if (!isScreenMirrorServiceRunning()) {
+        if (!isAnyScreenMirrorServiceRunning()) {
             launchSystemConsent()
             return
         }
@@ -88,10 +89,20 @@ class ProjectionConsentActivity : Activity() {
             NmaxPreferences.get(this).edit()
                 .putBoolean("screen_mirror_permission_ever_granted", true)
                 .apply()
-            val serviceIntent = Intent(this, ScreenMirrorService::class.java).apply {
-                action = ScreenMirrorService.ACTION_START
-                putExtra(ScreenMirrorService.EXTRA_RESULT_CODE, resultCode)
-                putExtra(ScreenMirrorService.EXTRA_RESULT_DATA, data)
+            val commandAtMs = intent.getLongExtra(EXTRA_SESSION_COMMAND_AT_MS, System.currentTimeMillis())
+            val serviceIntent = if (provider == PROVIDER_AGORA) {
+                Intent(this, AgoraScreenMirrorService::class.java).apply {
+                    action = AgoraScreenMirrorService.ACTION_START
+                    putExtra(AgoraScreenMirrorService.EXTRA_RESULT_CODE, resultCode)
+                    putExtra(AgoraScreenMirrorService.EXTRA_RESULT_DATA, data)
+                    putExtra(AgoraScreenMirrorService.EXTRA_SESSION_COMMAND_AT_MS, commandAtMs)
+                }
+            } else {
+                Intent(this, ScreenMirrorService::class.java).apply {
+                    action = ScreenMirrorService.ACTION_START
+                    putExtra(ScreenMirrorService.EXTRA_RESULT_CODE, resultCode)
+                    putExtra(ScreenMirrorService.EXTRA_RESULT_DATA, data)
+                }
             }
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
