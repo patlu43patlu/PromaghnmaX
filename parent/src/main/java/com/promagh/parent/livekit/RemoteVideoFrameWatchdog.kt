@@ -57,7 +57,11 @@ internal class RemoteVideoFrameWatchdog(
         }
 
         setBufferVisible(trackActive && !hasRecentFrame && !screenUnavailable)
-        setLiveBadgeVisible(hasRecentFrame && !screenUnavailable)
+        // The camera badge stays up during a stall, where it turns red.
+        setLiveBadgeVisible(
+            if (activeFeature() == "camera") trackActive && lastFrame > 0L
+            else hasRecentFrame && !screenUnavailable
+        )
         handler.postDelayed(this, 500L)
     }
 }
