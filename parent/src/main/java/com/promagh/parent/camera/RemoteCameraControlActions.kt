@@ -17,6 +17,9 @@ internal class RemoteCameraControlActions(
 ) {
     private var usingFrontCamera = true
 
+    /** Flash is only available on the back camera. */
+    val isFrontCamera: Boolean get() = usingFrontCamera
+
     fun toggleAudio() {
         val code = sessionCode() ?: return
         val nextEnabled = !audioEnabled()

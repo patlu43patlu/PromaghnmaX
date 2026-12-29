@@ -25,35 +25,26 @@ internal class RemoteViewerChrome(
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
         }
+        // Live Camera has no on-screen back button: the end button and the phone's back key close it.
         val toolbar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            setBackgroundColor(Color.rgb(20, 24, 32))
-        }
-        if (feature != "screen") {
-            toolbar.addView(LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-                setPadding(dp(10), dp(8), dp(12), dp(8))
-                background = rounded(blue, 14)
-                isClickable = true
-                isFocusable = true
-                contentDescription = "Kembali"
-                addView(backIcon(), LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(6) })
-                addView(label("Kembali", 13f, Color.WHITE, true))
-                setOnClickListener { onBack() }
-            })
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(12), dp(14), dp(12), dp(2))
+            setBackgroundColor(Color.BLACK)
         }
         toolbar.addView(label(if (feature == "screen") "PENCERMINAN LAYAR" else "LIVE CAMERA", 15f, Color.WHITE, true).apply {
             gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        toolbar.addView(label(childName, 12f, Color.LTGRAY, false))
+            letterSpacing = 0.18f
+        }, LinearLayout.LayoutParams(-1, -2))
+        toolbar.addView(label(childName, 11f, Color.GRAY, false).apply {
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(-1, -2))
         if (feature != "screen") page.addView(toolbar, LinearLayout.LayoutParams(-1, -2))
 
-        val status = label("Menghubungkan ke perangkat Child...", 13f, Color.WHITE, false).apply {
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            setBackgroundColor(Color.rgb(35, 40, 50))
+        val status = label("Menghubungkan ke perangkat Child...", 11f, Color.LTGRAY, false).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(2), dp(14), dp(10))
+            setBackgroundColor(Color.BLACK)
         }
         if (feature != "screen") page.addView(status, LinearLayout.LayoutParams(-1, -2))
         return Views(page, toolbar, status)

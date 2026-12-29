@@ -47,16 +47,16 @@ internal class RemoteViewerVideoSurface(
 
         if (feature == "camera") {
             val diagnosticButton = FrameLayout(context).apply {
-                background = rounded(Color.argb(225, 25, 32, 43), 28)
+                background = rounded(Color.argb(184, 0, 0, 0), 22).also { it.setStroke(dp(1), Color.WHITE) }
                 addView(icon("diagnostics", Color.WHITE),
-                    FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER))
+                    FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
                 contentDescription = "Diagnostik Live Camera"
                 isClickable = true
                 isFocusable = true
                 setOnClickListener { onDiagnostics() }
             }
-            container.addView(diagnosticButton, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply {
-                setMargins(dp(12), 0, 0, dp(16))
+            container.addView(diagnosticButton, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.BOTTOM or Gravity.END).apply {
+                setMargins(0, 0, dp(12), dp(12))
             })
         }
 
@@ -77,10 +77,10 @@ internal class RemoteViewerVideoSurface(
             TextView(context).apply {
                 text = "● LIVE"
                 textSize = 11f
-                setTextColor(Color.WHITE)
+                setTextColor(Color.BLACK)
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
-                setPadding(dp(9), dp(5), dp(9), dp(5))
-                background = rounded(Color.rgb(25, 160, 92), 8)
+                setPadding(dp(11), dp(6), dp(11), dp(6))
+                background = rounded(Color.WHITE, 14)
                 visibility = View.GONE
             }.also { branding.addView(it) }
         } else null
@@ -103,7 +103,7 @@ internal class RemoteViewerVideoSurface(
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = rounded(Color.argb(205, 25, 32, 43), 10)
+            background = rounded(Color.argb(184, 0, 0, 0), 16)
             setOnClickListener { onResolutionClick() }
         }
         container.addView(resolutionButton, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
