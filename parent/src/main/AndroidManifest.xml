@@ -14,6 +14,12 @@
             android:exported="false"
             android:stopWithTask="false" />
         <activity
+            android:name=".AgoraScreenMirrorConfigActivity"
+            android:exported="false" />
+        <activity
+            android:name=".AgoraScreenMirrorViewerActivity"
+            android:exported="false" />
+        <activity
             android:name=".MainActivity"
             android:exported="true">
             <intent-filter>
