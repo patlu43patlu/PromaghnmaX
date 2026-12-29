@@ -49,7 +49,6 @@ internal class RemoteCameraControlsPanel(
         (context as? android.app.Activity)?.window?.attributes?.layoutInDisplayCutoutMode ?: 0
     } else 0
     private var fullscreen = false
-    private var fullscreenChevron: View? = null
     private var transportButton: View? = null
     private var menuPopup: PopupWindow? = null
     private var zoomIndex = 0
@@ -134,12 +133,12 @@ internal class RemoteCameraControlsPanel(
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, dp(8), 0, dp(8))
-            background = rounded(Color.argb(200, 0, 0, 0), 27).also {
+            setPadding(0, dp(6), 0, dp(6))
+            background = rounded(Color.argb(200, 0, 0, 0), 23).also {
                 it.setStroke(dp(1), Color.argb(60, 255, 255, 255))
             }
         }
-        val popup = PopupWindow(column, dp(54), ViewGroup.LayoutParams.WRAP_CONTENT, false).apply {
+        val popup = PopupWindow(column, dp(46), ViewGroup.LayoutParams.WRAP_CONTENT, false).apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             isOutsideTouchable = true
         }
@@ -151,10 +150,10 @@ internal class RemoteCameraControlsPanel(
                 contentDescription = name + if (on) " aktif" else " mati"
                 alpha = if (!available) 0.3f else if (on) 1f else 0.6f
                 isEnabled = available
-                addView(LineIcon(kind, !on), LinearLayout.LayoutParams(dp(22), dp(22)))
+                addView(LineIcon(kind, !on), LinearLayout.LayoutParams(dp(18), dp(18)))
                 addView(TextView(context).apply {
                     text = if (on) "On" else "Off"
-                    textSize = 10f
+                    textSize = 9f
                     setTextColor(Color.WHITE)
                     gravity = Gravity.CENTER
                 })
@@ -165,7 +164,7 @@ internal class RemoteCameraControlsPanel(
                     }
                 }
             }
-            column.addView(item, LinearLayout.LayoutParams(dp(54), dp(56)))
+            column.addView(item, LinearLayout.LayoutParams(dp(46), dp(48)))
         }
 
         addItem("audio", "Audio", audioEnabled(), true) { cameraActions.toggleAudio() }
@@ -177,7 +176,7 @@ internal class RemoteCameraControlsPanel(
         popup.showAtLocation(
             anchor,
             Gravity.NO_GRAVITY,
-            location[0] + (anchor.width - dp(54)) / 2,
+            location[0] + (anchor.width - dp(46)) / 2,
             location[1] - column.measuredHeight - dp(8)
         )
         menuPopup = popup
@@ -186,8 +185,8 @@ internal class RemoteCameraControlsPanel(
     /** Floating button over the video for choosing the network path. */
     private fun attachTransportButton() {
         val button = FrameLayout(context).apply {
-            background = rounded(Color.argb(184, 0, 0, 0), 22).also { it.setStroke(dp(1), Color.WHITE) }
-            addView(LineIcon("path", false), FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+            background = rounded(Color.argb(184, 0, 0, 0), 18).also { it.setStroke(dp(1), Color.WHITE) }
+            addView(LineIcon("path", false), FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
             contentDescription = "Pilih jalur TCP atau UDP"
             elevation = dp(8).toFloat()
             isClickable = true
@@ -203,18 +202,34 @@ internal class RemoteCameraControlsPanel(
         }
         transportButton = button
         // Sits just above the diagnostics button.
-        videoContainer.addView(button, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.BOTTOM or Gravity.END).apply {
-            setMargins(0, 0, dp(12), dp(66))
+        videoContainer.addView(button, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(0, 0, dp(12), dp(56))
         })
+    }
+
+    private fun diagnosticsButtons(): List<View> = (0 until videoContainer.childCount)
+        .map { videoContainer.getChildAt(it) }
+        .filter { it.contentDescription == "Diagnostik Live Camera" }
+
+    /** Matches the diagnostics button to the smaller network path button. */
+    private fun shrinkDiagnosticsButton() {
+        diagnosticsButtons().forEach { button ->
+            button.layoutParams = button.layoutParams.apply {
+                width = dp(36)
+                height = dp(36)
+            }
+            val glyph = (button as? ViewGroup)?.getChildAt(0) ?: return@forEach
+            glyph.layoutParams = glyph.layoutParams.apply {
+                width = dp(18)
+                height = dp(18)
+            }
+        }
     }
 
     private fun setOverlayButtonsVisible(visible: Boolean) {
         val state = if (visible) View.VISIBLE else View.GONE
         transportButton?.visibility = state
-        for (i in 0 until videoContainer.childCount) {
-            val child = videoContainer.getChildAt(i)
-            if (child.contentDescription == "Diagnostik Live Camera") child.visibility = state
-        }
+        diagnosticsButtons().forEach { it.visibility = state }
     }
 
     /** A stalled picture stays frozen without a spinner on top of it. */
@@ -225,15 +240,15 @@ internal class RemoteCameraControlsPanel(
     }
 
     fun attach() {
-        controls.setPadding(dp(8), dp(10), dp(8), dp(14))
+        controls.setPadding(dp(8), dp(8), dp(8), dp(10))
 
         fun addControl(kind: String, title: String, description: String, inverted: Boolean, action: (View) -> Unit) {
             val circle = FrameLayout(context).apply {
-                background = rounded(if (inverted) Color.WHITE else Color.BLACK, 27).also {
+                background = rounded(if (inverted) Color.WHITE else Color.BLACK, 23).also {
                     it.setStroke(dp(1), if (inverted) Color.WHITE else Color.rgb(68, 68, 68))
                 }
                 addView(icon(kind, if (inverted) Color.BLACK else Color.WHITE),
-                    FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+                    FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
                 contentDescription = description
                 isClickable = true
                 isFocusable = true
@@ -242,13 +257,13 @@ internal class RemoteCameraControlsPanel(
             val item = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
-                addView(circle, LinearLayout.LayoutParams(dp(54), dp(54)))
+                addView(circle, LinearLayout.LayoutParams(dp(46), dp(46)))
                 addView(TextView(context).apply {
                     text = title
-                    textSize = 11f
+                    textSize = 10f
                     setTextColor(Color.LTGRAY)
                     gravity = Gravity.CENTER
-                    setPadding(0, dp(5), 0, 0)
+                    setPadding(0, dp(4), 0, 0)
                 })
             }
             controls.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
@@ -280,29 +295,16 @@ internal class RemoteCameraControlsPanel(
                 controls.setBackgroundColor(Color.TRANSPARENT)
                 videoContainer.addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
                 controls.visibility = View.VISIBLE
-                fullscreenChevron?.visibility = View.VISIBLE
             } else {
                 dockControls()
                 toolbar.visibility = View.VISIBLE
                 status.visibility = View.VISIBLE
                 resolutionButton.visibility = View.VISIBLE
-                fullscreenChevron?.visibility = View.GONE
             }
         }
 
-        val chevron = FrameLayout(context).apply {
-            background = rounded(Color.argb(184, 0, 0, 0), 24)
-            addView(icon("chevron", Color.WHITE), FrameLayout.LayoutParams(dp(25), dp(25), Gravity.CENTER))
-            contentDescription = "Kembali ke tampilan normal"
-            visibility = View.GONE
-            setOnClickListener { setFullscreen(false) }
-        }
-        fullscreenChevron = chevron
-        videoContainer.addView(chevron, FrameLayout.LayoutParams(dp(46), dp(42), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-            topMargin = dp(36)
-        })
-
         addControl("more", "Menu", "Menu audio dan flash", false) { showMenu(it) }
+        // The same button leaves fullscreen; a tap on the picture shows it again.
         addControl("fullscreen", "Penuh", "Layar penuh", false) { setFullscreen(!fullscreen) }
         addControl("switch", "Ganti", "Ganti kamera depan atau belakang", false) {
             // nmaX returns to 1x whenever it switches cameras.
@@ -328,6 +330,7 @@ internal class RemoteCameraControlsPanel(
         }
         dockControls()
         removeSpinners()
+        shrinkDiagnosticsButton()
         attachTransportButton()
         // The popup is its own window, so close it when the live page goes away.
         controls.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
