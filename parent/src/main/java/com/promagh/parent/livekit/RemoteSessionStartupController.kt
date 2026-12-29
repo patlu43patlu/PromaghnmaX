@@ -6,7 +6,9 @@ import io.livekit.android.room.Room
 import io.livekit.android.room.track.VideoTrack
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -52,25 +54,30 @@ internal class RemoteSessionStartupController(
                 } else {
                     null
                 }
-                // Camera retries always align to fixed groups: 1–3, 4–6, 7–9,
-                // 10–12, and 13–15. A preferred slot inside a group must never
-                // shift that group's boundaries (for example, slot 2 still means 1–3).
-                batchStart = if (feature == "camera") {
-                    val preferred = remembered ?: preferredServerSlot().coerceIn(1, 15)
-                    ((preferred - 1) / 3) * 3 + 1
+                val preferred = preferredServerSlot().coerceIn(1, 15)
+                // Without a remembered server, ask the Worker which slots are active.
+                val active = if (feature == "camera" && remembered == null) {
+                    activeSlots(fromSlot = groupStart(preferred))
                 } else {
-                    1
+                    emptyList()
                 }
-                batchEnd = if (feature == "camera") minOf(batchStart + 2, 15) else 15
+                // Camera retries align to fixed groups: 1–3, 4–6, 7–9, 10–12, and 13–15.
+                val order: List<Int> = when {
+                    remembered != null -> {
+                        val first = groupStart(remembered)
+                        listOf(remembered) + (first..first + 2).filter { it != remembered }
+                    }
+                    active.isNotEmpty() -> active.take(3)
+                    else -> {
+                        val first = groupStart(preferred)
+                        (first..first + 2).toList()
+                    }
+                }
+                batchStart = if (feature == "camera") groupStart(order.maxOf { it }) else 1
+                batchEnd = if (feature == "camera") batchStart + 2 else 15
                 val room: Room
                 if (feature == "camera") {
                     var connected: Room? = null
-                    val group = (batchStart..batchEnd).toList()
-                    val order = if (remembered != null) {
-                        listOf(remembered) + group.filter { it != remembered }
-                    } else {
-                        group
-                    }
                     // One slot at a time: Parent joins, sends START, then waits for
                     // the Child. Any of those failing moves on to the next slot.
                     for (slot in order) {
@@ -142,7 +149,7 @@ internal class RemoteSessionStartupController(
                     onBatchExhausted(nextBatch)
                     val message = if (nextBatch <= 15) {
                         val nextEnd = minOf(nextBatch + 2, 15)
-                        "Server $batchStart–$batchEnd tidak berhasil. Tekan Coba Lagi untuk melanjutkan ke Server $nextBatch–$nextEnd."
+                        "Server sampai $batchEnd tidak berhasil. Tekan Coba Lagi untuk melanjutkan ke Server $nextBatch–$nextEnd."
                     } else {
                         "Semua 15 server LiveKit telah dicoba dan tidak ada yang dapat digunakan."
                     }
@@ -152,6 +159,25 @@ internal class RemoteSessionStartupController(
                 }
             }
         }
+
+    private fun groupStart(slot: Int): Int = ((slot - 1) / 3) * 3 + 1
+
+    /** Active slots in number order; empty if the Worker is slow or fails. */
+    private suspend fun activeSlots(fromSlot: Int): List<Int> {
+        // A separate job, because the blocking request cannot be interrupted by the timeout.
+        val lookup = scope.async(Dispatchers.IO) {
+            try {
+                RemoteTokenClient.getServerStatuses()
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+        return withTimeoutOrNull(STATUS_LOOKUP_TIMEOUT_MS) { lookup.await() }
+            .orEmpty()
+            .filter { it.status == "active" && it.slot in fromSlot..15 }
+            .map { it.slot }
+            .sorted()
+    }
 
     private suspend fun awaitChildParticipant(room: Room) {
         while (true) {
@@ -166,6 +192,7 @@ internal class RemoteSessionStartupController(
     private companion object {
         const val CAMERA_CHILD_RESPONSE_TIMEOUT_MS = 10_000L
         const val CHILD_PARTICIPANT_POLL_MS = 250L
+        const val STATUS_LOOKUP_TIMEOUT_MS = 3_000L
         const val SERVER_MEMORY = "camera_server_memory"
         const val KEY_SLOT = "slot"
         const val KEY_SAVED_AT = "saved_at"
