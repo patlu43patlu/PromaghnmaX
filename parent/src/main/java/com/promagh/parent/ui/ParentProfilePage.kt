@@ -2,6 +2,7 @@ package com.promagh.parent.ui
 
 import com.promagh.parent.DashboardVectorIcon
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
@@ -148,6 +149,7 @@ internal fun renderParentProfilePage(
     groupedCard(body) {
         val items = listOf(
             "device" to "Pengelola Server",
+            "info" to "Konfigurasi Agora Screen Mirror",
             "gallery" to "Hapus Cache",
             "chat" to "Bagikan ke Teman",
             "bell" to "Nilai Kami",
@@ -157,6 +159,7 @@ internal fun renderParentProfilePage(
             addView(iosRow(icon, item) {
                 when (item) {
                     "Pengelola Server" -> onOpenServerManager()
+                    "Konfigurasi Agora Screen Mirror" -> context.startActivity(Intent(context, com.promagh.parent.AgoraScreenMirrorConfigActivity::class.java))
                     "Hapus Cache" -> showClearCacheDialog(
                         context = context,
                         dp = dp,
