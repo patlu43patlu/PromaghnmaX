@@ -227,7 +227,7 @@ class RemoteMediaService : LifecycleService() {
                     if (commandAt > lastCommandAt) {
                         lastCommandAt = commandAt
                         when (command) {
-                            "start" -> beginRemoteSession(
+                            "start" -> if (System.currentTimeMillis() / 1000 - commandTimestamp.seconds < 60) beginRemoteSession(
                                 code,
                                 snapshot.getLong("remoteCameraServerSlot")?.toInt() ?: 0,
                                 snapshot.getString("remoteCameraSessionId").orEmpty()
@@ -719,12 +719,7 @@ class RemoteMediaService : LifecycleService() {
         }
         // The selected resolution is the top layer. Lower simulcast layers
         // let LiveKit/SFU adapt down without changing the selected quality.
-        val lowerLayers = when (resolution) {
-            "360p" -> emptyList()
-            "540p" -> listOf(VideoPreset169.H360)
-            "720p" -> listOf(VideoPreset169.H360, VideoPreset169.H540)
-            else -> emptyList()
-        }
+        val lowerLayers = emptyList<VideoPreset169>()
         val enhancementProcessor = NaturalCameraEnhancementProcessor(position, enabled = false)
         val track = activeRoom.localParticipant.createVideoTrack(
             options = LocalVideoTrackOptions(
@@ -741,7 +736,7 @@ class RemoteMediaService : LifecycleService() {
             videoEncoding = preset.encoding,
             simulcast = lowerLayers.isNotEmpty(),
             simulcastLayers = lowerLayers.takeIf { it.isNotEmpty() },
-            degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
+            degradationPreference = if (resolution == "360p") RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE else RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
         )
         val published = activeRoom.localParticipant.publishVideoTrack(
             track,
