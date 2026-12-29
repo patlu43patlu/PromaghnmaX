@@ -85,6 +85,11 @@
                 android:value="Ongoing family device connectivity and battery status reporting." />
         </service>
         <service
+            android:name=".AgoraScreenMirrorService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="mediaProjection" />
+        <service
             android:name=".ScreenMirrorService"
             android:exported="false"
             android:stopWithTask="false"
@@ -123,6 +128,9 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <activity
+            android:name=".AgoraScreenMirrorConfigActivity"
+            android:exported="false" />
         <activity
             android:name=".ProjectionConsentActivity"
             android:exported="false"
