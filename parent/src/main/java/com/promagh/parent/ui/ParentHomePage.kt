@@ -25,6 +25,7 @@ internal fun renderParentHomePage(
     onRecentAppsRow: (LinearLayout) -> Unit,
     onOpenCamera: () -> Unit,
     onOpenScreen: () -> Unit,
+    onOpenAgoraScreen: () -> Unit,
     onOpenAudio: () -> Unit,
     onOpenRemoteMedia: () -> Unit
 ) {
@@ -66,6 +67,8 @@ internal fun renderParentHomePage(
         orientation = LinearLayout.HORIZONTAL
         setPadding(0, dp(1), 0, dp(2))
     }
+    addHomeShortcut(secondRow, "Cermin Agora", "Pantau layar via Agora", "screen",
+        Color.rgb(234, 248, 239), Color.rgb(57, 132, 90), onOpenAgoraScreen)
     addHomeShortcut(secondRow, "Audio", "Dengarkan sekitar", "audio",
         Color.rgb(252, 235, 236), Color.rgb(195, 76, 85), onOpenAudio)
     addHomeShortcut(secondRow, "Remote Media", "Kirim & galeri media", "gallery",
