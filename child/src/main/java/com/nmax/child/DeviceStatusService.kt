@@ -216,13 +216,21 @@ class DeviceStatusService : Service() {
                     lastRemoteScreenCommandAt = commandAt
                     val ageMs = System.currentTimeMillis() - timestamp.toDate().time
                     if (command == "screen_on" && ageMs in 0..REMOTE_SCREEN_REQUEST_MAX_AGE_MS) {
-                        showRemoteScreenRequestNotification()
+                        val audioAt = snapshot.getTimestamp("remoteScreenAudioCommandAt")
+                        val isAgora = snapshot.getString("remoteScreenAudioCommand") == "audio_on" &&
+                            audioAt != null && audioAt == timestamp
+                        showRemoteScreenRequestNotification(timestamp.toDate().time, isAgora)
                     }
                     return@addSnapshotListener
                 }
                 if (commandAt <= lastRemoteScreenCommandAt) return@addSnapshotListener
                 lastRemoteScreenCommandAt = commandAt
-                if (command == "screen_on") showRemoteScreenRequestNotification()
+                if (command == "screen_on") {
+                    val audioAt = snapshot.getTimestamp("remoteScreenAudioCommandAt")
+                    val isAgora = snapshot.getString("remoteScreenAudioCommand") == "audio_on" &&
+                        audioAt != null && audioAt == timestamp
+                    showRemoteScreenRequestNotification(timestamp.toDate().time, isAgora)
+                }
             }
     }
 
@@ -1307,17 +1315,18 @@ class DeviceStatusService : Service() {
         getSystemService(NotificationManager::class.java).notify(CAMERA_ACTIVATION_NOTIFICATION_ID, notification)
     }
 
-    private fun showRemoteScreenRequestNotification() {
-        // If the persistent ScreenMirrorService already owns a valid
-        // MediaProjection, let its Firestore listener publish the screen.
-        // Do not launch an Activity just to reuse an active capture: doing so
-        // would pull nmaX over whatever app the child is currently using.
-        if (ScreenMirrorService.tryReuseActiveSessionForParentRequest()) return
+    private fun showRemoteScreenRequestNotification(commandAtMs: Long, useAgora: Boolean) {
+        // Reuse is supported only by the existing LiveKit path. Agora is separate
+        // and always obtains a fresh MediaProjection grant.
+        if (!useAgora && ScreenMirrorService.tryReuseActiveSessionForParentRequest()) return
 
-        // A fresh Android MediaProjection consent is still required when no
-        // reusable capture exists. Android does not allow silently creating a
-        // new projection token from a background service.
         val consentIntent = Intent(this, ProjectionConsentActivity::class.java).apply {
+            putExtra(ProjectionConsentActivity.EXTRA_SESSION_COMMAND_AT_MS, commandAtMs)
+            putExtra(
+                ProjectionConsentActivity.EXTRA_PROVIDER,
+                if (useAgora) ProjectionConsentActivity.PROVIDER_AGORA
+                else ProjectionConsentActivity.PROVIDER_LIVEKIT
+            )
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
