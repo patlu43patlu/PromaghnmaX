@@ -95,7 +95,7 @@ class AgoraScreenMirrorViewerActivity : Activity() {
                         if (!screenRequestSent) {
                             screenRequestSent = true
                             requestedChild = true
-                            sendScreenCommand(code, "agora_screen_on")
+                            sendScreenCommand(code, "screen_on")
                         }
                     }
                 }
@@ -154,12 +154,12 @@ class AgoraScreenMirrorViewerActivity : Activity() {
     }
 
     private fun sendScreenCommand(code: String, command: String) {
-        if (command == "agora_screen_on") requestedChild = true
+        if (command == "screen_on") requestedChild = true
         FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
             .update(
                 "remoteScreenCommand", command,
                 "remoteScreenCommandAt", FieldValue.serverTimestamp(),
-                "remoteScreenAudioCommand", "audio_off",
+                "remoteScreenAudioCommand", if (command == "screen_on") "audio_on" else "audio_off",
                 "remoteScreenAudioCommandAt", FieldValue.serverTimestamp(),
                 "remoteScreenResolutionCommand", "240p",
                 "remoteScreenResolutionCommandAt", FieldValue.serverTimestamp()
@@ -176,7 +176,7 @@ class AgoraScreenMirrorViewerActivity : Activity() {
     private fun endSessionByUser() {
         if (requestedChild) {
             requestedChild = false
-            pairingCode?.takeIf { it.isNotBlank() }?.let { sendScreenCommand(it, "agora_screen_off") }
+            pairingCode?.takeIf { it.isNotBlank() }?.let { sendScreenCommand(it, "screen_off") }
         }
         finish()
     }
