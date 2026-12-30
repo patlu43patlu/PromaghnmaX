@@ -90,8 +90,6 @@ class AgoraLiveCameraViewerActivity : Activity() {
         root.addView(status)
         videoContainer = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         root.addView(videoContainer, LinearLayout.LayoutParams(-1, 0, 1f))
-        videoContainer = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        root.addView(videoContainer, LinearLayout.LayoutParams(-1, 0, 1f))
         resolutionButton = TextView(this).apply {
             text = "Resolusi ▾"
             textSize = 13f
