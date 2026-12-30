@@ -9,10 +9,19 @@ import java.util.UUID
 internal object RemoteCameraSessionId {
     fun newLiveKit(): String = UUID.randomUUID().toString()
 
-    fun newAgora(): String {
+    fun newAgora(serverSlot: Int): String {
+        require(serverSlot in 1..15) { "Nomor slot Agora tidak valid." }
         val chars = UUID.randomUUID().toString().toCharArray()
         chars[14] = '8'
+        val encodedSlot = serverSlot.toString(16).padStart(2, '0')
+        chars[34] = encodedSlot[0]
+        chars[35] = encodedSlot[1]
         return String(chars)
+    }
+
+    fun agoraSlot(value: String?): Int? {
+        if (!isAgora(value)) return null
+        return value!!.substring(34, 36).toIntOrNull(16)?.takeIf { it in 1..15 }
     }
 
     fun isLiveKit(value: String?): Boolean = isCanonicalUuid(value) && runCatching {
