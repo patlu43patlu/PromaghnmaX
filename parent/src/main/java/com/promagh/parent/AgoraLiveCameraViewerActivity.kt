@@ -36,6 +36,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (activeInstance || !AgoraRtcEngineLease.acquire("live_camera")) {
+            android.widget.Toast.makeText(this, "Fitur Agora lain sedang aktif. Tutup sesi tersebut terlebih dahulu.", android.widget.Toast.LENGTH_LONG).show()
             finish()
             return
         }
