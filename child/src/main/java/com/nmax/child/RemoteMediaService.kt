@@ -437,6 +437,11 @@ class RemoteMediaService : LifecycleService() {
         sessionId: String = "",
         preserveSessionSettings: Boolean = false
     ) {
+        val activeSessionId = sessionId.takeIf { RemoteCameraSessionId.isLiveKit(it) }
+            ?: run {
+                updateNotification("Sesi kamera ditolak: identitas LiveKit tidak valid.")
+                return
+            }
         // Do not open two simultaneous LiveKit audio capture paths on the same Child device.
         if (standaloneAudioRoom != null || standaloneAudioConnectJob?.isActive == true) {
             updateNotification("Live Camera tidak dapat dimulai selama Audio Satu Arah aktif.")
@@ -444,33 +449,18 @@ class RemoteMediaService : LifecycleService() {
         }
         // Promagh selects the server; nmaX must join that exact slot.
         CameraDiagnostics.record(this@RemoteMediaService, "SESSION_START_REQUESTED", "serverSlot=$preferredServerSlot")
-        // A duplicate START for the slot already being joined must not restart it.
-        if (connectJob?.isActive == true && connectingSlot == preferredServerSlot) return
-        connectingSlot = preferredServerSlot
-        if (room != null) {
-            if (preferredServerSlot > 0 && currentServerSlot != preferredServerSlot) {
-                disconnectRoom()
-            } else {
-                return
-            }
-        }
+        // Duplicate STARTs are idempotent only when both the session and slot match.
         if (connectJob?.isActive == true) {
-            if (preferredServerSlot > 0 && currentServerSlot != preferredServerSlot) {
-                connectJob?.cancel()
-                disconnectRoom()
-            } else {
-                return
-            }
-        }
-        if (connectJob?.isActive == true) {
+            if (activeCameraSessionId == activeSessionId && connectingSlot == preferredServerSlot) return
             connectJob?.cancel()
             disconnectRoom()
         }
-        val activeSessionId = sessionId.takeIf { RemoteCameraSessionId.isLiveKit(it) }
-            ?: run {
-                updateNotification("Sesi kamera ditolak: identitas LiveKit tidak valid.")
-                return
-            }
+        if (room != null) {
+            if (activeCameraSessionId == activeSessionId &&
+                (preferredServerSlot <= 0 || currentServerSlot == preferredServerSlot)) return
+            disconnectRoom()
+        }
+        connectingSlot = preferredServerSlot
         activeCameraSessionId = activeSessionId
         connectJob = scope.launch {
             var selectedServerSlot = preferredServerSlot.coerceIn(1, 15)
