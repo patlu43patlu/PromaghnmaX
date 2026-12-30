@@ -71,6 +71,8 @@ dependencies {
     implementation("io.livekit:livekit-android:2.30.0")
     // Agora RTC transport is isolated to the separate Agora Screen Mirror feature.
     implementation("io.agora.rtc:full-sdk:4.7.1")
+    // Agora Clear Vision native extension for camera denoising and low-light enhancement.
+    implementation("io.agora.rtc:clear-vision:4.7.1")
     implementation("io.agora.rtc:full-screen-sharing:4.7.1")
     implementation("io.livekit:livekit-android-camerax:2.30.0")
     implementation("com.google.guava:guava:33.4.8-android")
