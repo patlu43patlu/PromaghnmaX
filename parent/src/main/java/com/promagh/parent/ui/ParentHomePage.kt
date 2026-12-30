@@ -62,6 +62,8 @@ internal fun renderParentHomePage(
         Color.rgb(234, 243, 255), Color.rgb(57, 118, 193), onOpenCamera)
     addHomeShortcut(shortcuts, "Screen Mirror", "Pantau layar", "screen",
         Color.rgb(234, 248, 239), Color.rgb(57, 132, 90), onOpenScreen)
+    addHomeShortcut(shortcuts, "Remote Media", "Kirim & galeri media", "gallery",
+        Color.rgb(234, 243, 255), Color.rgb(57, 118, 193), onOpenRemoteMedia)
     body.addView(shortcuts)
 
     val secondRow = LinearLayout(context).apply {
@@ -75,14 +77,6 @@ internal fun renderParentHomePage(
     addHomeShortcut(secondRow, "Audio", "Dengarkan sekitar", "audio",
         Color.rgb(252, 235, 236), Color.rgb(195, 76, 85), onOpenAudio)
     body.addView(secondRow)
-
-    val mediaRow = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        setPadding(0, dp(1), 0, dp(2))
-    }
-    addHomeShortcut(mediaRow, "Remote Media", "Kirim & galeri media", "gallery",
-        Color.rgb(234, 243, 255), Color.rgb(57, 118, 193), onOpenRemoteMedia)
-    body.addView(mediaRow)
 
     card(body) {
         addView(label("Waktu Layar & Aplikasi        Paket  ›", 15f, ink, true))
