@@ -93,7 +93,7 @@
             android:name=".AgoraLiveCameraService"
             android:exported="false"
             android:stopWithTask="false"
-            android:foregroundServiceType="camera" />
+            android:foregroundServiceType="camera|microphone" />
         <service
             android:name=".ScreenMirrorService"
             android:exported="false"
