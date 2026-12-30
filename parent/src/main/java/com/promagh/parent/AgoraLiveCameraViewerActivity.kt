@@ -12,6 +12,12 @@ import android.widget.TextView
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.promagh.parent.livekit.RemoteCameraSessionId
+import com.promagh.parent.livekit.AgoraLiveCameraServerClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import io.agora.rtc2.ChannelMediaOptions
 import io.agora.rtc2.Constants
 import io.agora.rtc2.IRtcEngineEventHandler
@@ -24,6 +30,7 @@ import io.agora.rtc2.video.VideoCanvas
  * the existing LiveKit Live Camera page remains untouched.
  */
 class AgoraLiveCameraViewerActivity : Activity() {
+    private val connectionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var engine: RtcEngine? = null
     private var pairingCode: String? = null
     private var sessionId: String? = null
@@ -60,13 +67,6 @@ class AgoraLiveCameraViewerActivity : Activity() {
             textSize = 18f
             setTextColor(Color.WHITE)
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(TextView(this).apply {
-            text = "Atur"
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            setPadding(dp(12), dp(8), dp(8), dp(8))
-            setOnClickListener { startActivity(Intent(this@AgoraLiveCameraViewerActivity, AgoraLiveCameraConfigActivity::class.java)) }
-        })
         header.addView(TextView(this).apply {
             text = "Tutup"
             textSize = 14f
@@ -129,69 +129,72 @@ class AgoraLiveCameraViewerActivity : Activity() {
             showStatus("Kode perangkat nmaX tidak tersedia.")
             return
         }
-        val config = AgoraLiveCameraConfigStore.load(this)
-        if (config == null || config.uid <= 0) {
-            showStatus("Konfigurasi penerima Agora Live Camera belum lengkap. Tekan Atur, simpan konfigurasi, lalu tutup dan buka ulang halaman ini.")
-            return
-        }
-        sessionId = RemoteCameraSessionId.newAgora()
+        connectionScope.launch {
+            try {
+                // Promagh asks the Worker to select an active/usable Agora slot.
+                // nmaX later receives this exact slot through the existing session ID.
+                val session = AgoraLiveCameraServerClient.requestToken(code, "parent", 0)
+                sessionId = RemoteCameraSessionId.newAgora(session.serverSlot)
 
-        try {
-            val handler = object : IRtcEngineEventHandler() {
-                override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
-                    runOnUiThread {
-                        showStatus("Terhubung ke Agora. Meminta kamera nmaX…")
-                        if (!requestedChild) {
-                            requestedChild = true
-                            sendCameraCommand(code, "start")
+                val handler = object : IRtcEngineEventHandler() {
+                    override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
+                        connectionScope.launch {
+                            AgoraLiveCameraServerClient.reportActive(code, "parent", session.serverSlot)
+                        }
+                        runOnUiThread {
+                            showStatus("Terhubung ke Agora Server ${session.serverSlot}. Meminta kamera nmaX…")
+                            if (!requestedChild) {
+                                requestedChild = true
+                                sendCameraCommand(code, "start")
+                            }
+                        }
+                    }
+
+                    override fun onUserJoined(uid: Int, elapsed: Int) {
+                        runOnUiThread {
+                            attachRemoteVideo(uid)
+                            controlButtons.forEach { it.isEnabled = true }
+                            showStatus("Kamera nmaX sedang diterima melalui Agora.")
+                        }
+                    }
+
+                    override fun onUserOffline(uid: Int, reason: Int) {
+                        runOnUiThread {
+                            remoteSurface?.let { videoContainer.removeView(it) }
+                            remoteSurface = null
+                            controlButtons.forEach { it.isEnabled = false }
+                            showStatus("Kamera nmaX terputus.")
+                        }
+                    }
+
+                    override fun onError(err: Int) {
+                        runOnUiThread {
+                            showStatus("Koneksi Agora gagal (kode $err): ${RtcEngine.getErrorDescription(err)}")
                         }
                     }
                 }
-
-                override fun onUserJoined(uid: Int, elapsed: Int) {
-                    runOnUiThread {
-                        attachRemoteVideo(uid)
-                        controlButtons.forEach { it.isEnabled = true }
-                        showStatus("Kamera nmaX sedang diterima melalui Agora.")
-                    }
+                val rtcConfig = RtcEngineConfig().apply {
+                    mContext = applicationContext
+                    mAppId = session.appId
+                    mEventHandler = handler
+                    mChannelProfile = Constants.CHANNEL_PROFILE_LIVE_BROADCASTING
                 }
-
-                override fun onUserOffline(uid: Int, reason: Int) {
-                    runOnUiThread {
-                        remoteSurface?.let { videoContainer.removeView(it) }
-                        remoteSurface = null
-                        controlButtons.forEach { it.isEnabled = false }
-                        showStatus("Kamera nmaX terputus.")
-                    }
+                val rtc = RtcEngine.create(rtcConfig)
+                engine = rtc
+                check(rtc.enableVideo() == 0) { "Agora tidak dapat mengaktifkan video." }
+                val options = ChannelMediaOptions().apply {
+                    clientRoleType = Constants.CLIENT_ROLE_BROADCASTER
+                    autoSubscribeVideo = true
+                    autoSubscribeAudio = false
+                    publishCameraTrack = false
+                    publishMicrophoneTrack = false
+                    publishScreenCaptureVideo = false
                 }
-
-                override fun onError(err: Int) {
-                    runOnUiThread {
-                        showStatus("Koneksi Agora gagal (kode $err): ${RtcEngine.getErrorDescription(err)}")
-                    }
-                }
+                val result = rtc.joinChannel(session.token, session.channel, session.uid, options)
+                check(result == 0) { "Agora gagal bergabung ke channel (kode $result)." }
+            } catch (error: Throwable) {
+                showStatus("Tidak dapat memulai Agora Live Camera: ${error.localizedMessage ?: "periksa koneksi Worker"}")
             }
-            val rtcConfig = RtcEngineConfig().apply {
-                mContext = applicationContext
-                mAppId = config.appId
-                mEventHandler = handler
-                mChannelProfile = Constants.CHANNEL_PROFILE_LIVE_BROADCASTING
-            }
-            val rtc = RtcEngine.create(rtcConfig)
-            engine = rtc
-            check(rtc.enableVideo() == 0) { "Agora tidak dapat mengaktifkan video." }
-            val options = ChannelMediaOptions().apply {
-                clientRoleType = Constants.CLIENT_ROLE_BROADCASTER
-                autoSubscribeVideo = true
-                autoSubscribeAudio = false
-                publishCameraTrack = false
-                publishMicrophoneTrack = false
-                publishScreenCaptureVideo = false
-            }
-            val result = rtc.joinChannel(config.token, config.channel, config.uid, options)
-            check(result == 0) { "Agora gagal bergabung ke channel (kode $result)." }
-        } catch (error: Throwable) {
-            showStatus("Tidak dapat memulai Agora Live Camera: ${error.localizedMessage ?: "periksa konfigurasi token"}")
         }
     }
 
@@ -248,6 +251,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
             try { rtc.leaveChannel() } catch (_: Exception) {}
         }
         engine = null
+        connectionScope.cancel()
         try { RtcEngine.destroy() } catch (_: Exception) {}
         AgoraRtcEngineLease.release("live_camera")
         activeInstance = false
