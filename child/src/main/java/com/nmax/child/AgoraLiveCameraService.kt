@@ -17,6 +17,7 @@ import io.agora.rtc2.Constants
 import io.agora.rtc2.IRtcEngineEventHandler
 import io.agora.rtc2.RtcEngine
 import io.agora.rtc2.RtcEngineConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -136,6 +137,7 @@ class AgoraLiveCameraService : Service() {
                 val result = rtc.joinChannel(session.token, session.channel, session.uid, options)
                 check(result == 0) { "Agora gagal bergabung ke channel (kode $result)." }
             } catch (error: Throwable) {
+                if (error is CancellationException) throw error
                 Log.e(TAG, "Unable to start Agora Live Camera", error)
                 startForegroundCompat("Agora Live Camera gagal: ${error.localizedMessage ?: "periksa koneksi Worker"}")
                 stopSelf()
