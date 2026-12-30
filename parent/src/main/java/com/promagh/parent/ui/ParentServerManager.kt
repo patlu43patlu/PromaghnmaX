@@ -549,15 +549,15 @@ internal class ParentServerManager(
         val certInput = field("Agora App Certificate", true)
         form.addView(appIdInput, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(9) })
         form.addView(certInput, LinearLayout.LayoutParams(-1, dp(50)))
-        lateinit var save: View
-        save = iosFilledButton("Simpan konfigurasi") {
+        var saveButton: TextView? = null
+        val save = iosFilledButton("Simpan konfigurasi") {
             val appId = appIdInput.text.toString().trim()
             val certificate = certInput.text.toString().trim()
             if (appId.isBlank() || certificate.isBlank()) {
                 toast("Lengkapi App ID dan App Certificate.")
             } else {
-                save.isEnabled = false
-                (save as TextView).text = "Menyimpan…"
+                saveButton?.isEnabled = false
+                saveButton?.text = "Menyimpan…"
                 scope.launch {
                     try {
                         AgoraLiveCameraServerClient.saveConfig(slot, appId, certificate)
@@ -567,13 +567,14 @@ internal class ParentServerManager(
                         dialog.dismiss()
                         refreshAgoraNow()
                     } catch (error: Exception) {
-                        save.isEnabled = true
-                        (save as TextView).text = "Simpan konfigurasi"
+                        saveButton?.isEnabled = true
+                        saveButton?.text = "Simpan konfigurasi"
                         toast(error.localizedMessage ?: "Gagal menyimpan konfigurasi Agora.")
                     }
                 }
             }
         }
+        saveButton = save as TextView
         form.addView(save, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(10) })
         val delete = TextView(context).apply {
             text = "Hapus slot ini"
