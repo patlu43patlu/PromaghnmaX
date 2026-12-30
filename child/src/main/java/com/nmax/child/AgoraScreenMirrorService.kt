@@ -13,25 +13,30 @@ import android.os.IBinder
 import android.util.Log
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.ktx.toObject
 import io.agora.rtc2.ChannelMediaOptions
 import io.agora.rtc2.Constants
 import io.agora.rtc2.IRtcEngineEventHandler
 import io.agora.rtc2.RtcEngine
 import io.agora.rtc2.RtcEngineConfig
 import io.agora.rtc2.ScreenCaptureParameters
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 
-/**
- * Isolated Agora sender for the experimental Screen Mirror branch.
- * The existing LiveKit ScreenMirrorService remains available as the fallback
- * when no Agora credentials have been configured.
- */
+/** Isolated Agora sender. Credentials and tokens are issued by the Worker, never stored locally. */
 class AgoraScreenMirrorService : Service() {
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var engine: RtcEngine? = null
     private var projection: MediaProjection? = null
     private var projectionCallback: MediaProjection.Callback? = null
     private var commandListener: ListenerRegistration? = null
     private var sessionCommandAtMs: Long = 0L
     private var ownsAgoraEngineLease = false
+    private var started = false
 
     override fun onCreate() {
         super.onCreate()
@@ -44,7 +49,8 @@ class AgoraScreenMirrorService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (intent?.action != ACTION_START || engine != null) return START_NOT_STICKY
+        if (intent?.action != ACTION_START || started) return START_NOT_STICKY
+        started = true
         sessionCommandAtMs = intent.getLongExtra(EXTRA_SESSION_COMMAND_AT_MS, System.currentTimeMillis())
         if (!AgoraRtcEngineLease.acquire("screen_mirror")) {
             startForegroundCompat("Agora sedang digunakan fitur lain. Tutup sesi Agora lain terlebih dahulu.")
@@ -65,95 +71,94 @@ class AgoraScreenMirrorService : Service() {
             return START_NOT_STICKY
         }
 
-        try {
-            val config = AgoraScreenMirrorConfigStore.load(this)
-                ?: throw IllegalStateException("Konfigurasi Agora Screen Mirror belum diisi.")
-            require(config.uid > 0) { "UID pengirim Agora harus lebih besar dari 0." }
-            check(startListeningForStopCommand(sessionCommandAtMs)) {
-                "Kode pemasangan nmaX tidak tersedia; pengiriman layar dibatalkan."
-            }
-
-            val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            val mediaProjection = manager.getMediaProjection(resultCode, resultData)
-                ?: throw IllegalStateException("Izin MediaProjection tidak dapat digunakan.")
-            projection = mediaProjection
-            // Callback harus terdaftar sebelum capture dimulai (wajib di Android 14+).
-            val callback = object : MediaProjection.Callback() {
-                override fun onStop() {
-                    Log.w(TAG, "MediaProjection dihentikan sistem.")
-                    stopSelf()
-                }
-            }
-            projectionCallback = callback
-            mediaProjection.registerCallback(callback, android.os.Handler(mainLooper))
-
-            val handler = object : IRtcEngineEventHandler() {
-                override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
-                    startForegroundCompat("Layar nmaX sedang dibagikan melalui Agora.")
+        serviceScope.launch {
+            try {
+                val code = NmaxPreferences.get(this@AgoraScreenMirrorService)
+                    .getString("paired_code", null)?.takeIf { it.matches(Regex("^[0-9]{8}$")) }
+                    ?: throw IllegalStateException("Kode pemasangan nmaX tidak tersedia.")
+                val document = FirebaseFirestore.getInstance().collection("pairingCodes").document(code).get().await()
+                val selectedSlot = document.getLong("remoteScreenServerSlot")?.toInt()
+                    ?: throw IllegalStateException("Promagh belum mengirim pilihan server Cermin Agora.")
+                if (selectedSlot !in 1..15) throw IllegalStateException("Slot server Cermin Agora tidak valid.")
+                check(startListeningForStopCommand(code, sessionCommandAtMs)) {
+                    "Listener perintah Cermin Agora tidak dapat dimulai."
                 }
 
-                override fun onError(err: Int) {
-                    Log.e(TAG, "Agora sender error=$err ${RtcEngine.getErrorDescription(err)}")
-                    startForegroundCompat("Agora gagal mengirim layar (kode $err).")
+                val tokenSession = AgoraScreenMirrorTokenClient.requestToken(code, selectedSlot)
+                val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                val mediaProjection = manager.getMediaProjection(resultCode, resultData)
+                    ?: throw IllegalStateException("Izin MediaProjection tidak dapat digunakan.")
+                projection = mediaProjection
+                val callback = object : MediaProjection.Callback() {
+                    override fun onStop() {
+                        Log.w(TAG, "MediaProjection dihentikan sistem.")
+                        stopSelf()
+                    }
                 }
-            }
-            val engineConfig = RtcEngineConfig().apply {
-                mContext = applicationContext
-                mAppId = config.appId
-                mEventHandler = handler
-                mChannelProfile = Constants.CHANNEL_PROFILE_LIVE_BROADCASTING
-            }
-            val rtc = RtcEngine.create(engineConfig)
-            engine = rtc
-            rtc.enableVideo()
+                projectionCallback = callback
+                mediaProjection.registerCallback(callback, android.os.Handler(mainLooper))
 
-            val capture = ScreenCaptureParameters().apply {
-                captureVideo = true
-                captureAudio = false
-                val display = resources.displayMetrics
-                videoCaptureParameters.width = 720
-                videoCaptureParameters.height = (720f * display.heightPixels / display.widthPixels)
-                    .toInt().coerceIn(720, 1600)
-                videoCaptureParameters.framerate = 15
-                videoCaptureParameters.bitrate = 900
-            }
-            // Serahkan projection yang sudah disetujui sebelum capture, agar SDK
-            // tidak meminta izin MediaProjection kedua.
-            check(rtc.setExternalMediaProjection(mediaProjection) == 0) {
-                "Agora tidak dapat memakai izin MediaProjection Android."
-            }
-            check(rtc.startScreenCapture(capture) == 0) { "Agora tidak dapat memulai screen capture." }
+                val handler = object : IRtcEngineEventHandler() {
+                    override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
+                        startForegroundCompat("Layar nmaX sedang dibagikan melalui Agora.")
+                    }
+                    override fun onError(err: Int) {
+                        Log.e(TAG, "Agora sender error=$err ${RtcEngine.getErrorDescription(err)}")
+                        startForegroundCompat("Agora gagal mengirim layar (kode $err).")
+                    }
+                }
+                val engineConfig = RtcEngineConfig().apply {
+                    mContext = applicationContext
+                    mAppId = tokenSession.appId
+                    mEventHandler = handler
+                    mChannelProfile = Constants.CHANNEL_PROFILE_LIVE_BROADCASTING
+                }
+                val rtc = RtcEngine.create(engineConfig)
+                engine = rtc
+                rtc.enableVideo()
 
-            val options = ChannelMediaOptions().apply {
-                clientRoleType = Constants.CLIENT_ROLE_BROADCASTER
-                publishScreenCaptureVideo = true
-                publishCameraTrack = false
-                publishMicrophoneTrack = false
-                autoSubscribeAudio = false
-                autoSubscribeVideo = false
-            }
-            val joinResult = rtc.joinChannel(config.token, config.channel, config.uid, options)
-            check(joinResult == 0) { "Agora gagal bergabung ke channel (kode $joinResult)." }
+                val capture = ScreenCaptureParameters().apply {
+                    captureVideo = true
+                    captureAudio = false
+                    val display = resources.displayMetrics
+                    videoCaptureParameters.width = 720
+                    videoCaptureParameters.height = (720f * display.heightPixels / display.widthPixels)
+                        .toInt().coerceIn(720, 1600)
+                    videoCaptureParameters.framerate = 15
+                    videoCaptureParameters.bitrate = 900
+                }
+                check(rtc.setExternalMediaProjection(mediaProjection) == 0) {
+                    "Agora tidak dapat memakai izin MediaProjection Android."
+                }
+                check(rtc.startScreenCapture(capture) == 0) { "Agora tidak dapat memulai screen capture." }
 
-        } catch (error: Throwable) {
-            Log.e(TAG, "Unable to start Agora screen mirror", error)
-            startForegroundCompat("Pencerminan Agora gagal: ${error.localizedMessage ?: "periksa konfigurasi"}")
-            stopSelf()
+                val options = ChannelMediaOptions().apply {
+                    clientRoleType = Constants.CLIENT_ROLE_BROADCASTER
+                    publishScreenCaptureVideo = true
+                    publishCameraTrack = false
+                    publishMicrophoneTrack = false
+                    autoSubscribeAudio = false
+                    autoSubscribeVideo = false
+                }
+                check(rtc.joinChannel(tokenSession.token, tokenSession.channel, tokenSession.uid, options) == 0) {
+                    "Agora gagal bergabung ke channel."
+                }
+            } catch (error: Throwable) {
+                Log.e(TAG, "Unable to start Agora screen mirror", error)
+                startForegroundCompat("Pencerminan Agora gagal: ${error.localizedMessage ?: "periksa konfigurasi"}")
+                stopSelf()
+            }
         }
         return START_NOT_STICKY
     }
 
-    private fun startListeningForStopCommand(sessionStartedAtMs: Long): Boolean {
-        val code = NmaxPreferences.get(this).getString("paired_code", null)
-            ?.takeIf { it.isNotBlank() } ?: return false
+    private fun startListeningForStopCommand(code: String, sessionStartedAtMs: Long): Boolean {
         commandListener?.remove()
-        commandListener = FirebaseFirestore.getInstance()
-            .collection("pairingCodes").document(code)
+        commandListener = FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
                 val command = snapshot.getString("remoteScreenCommand")
                 val commandAtMs = snapshot.getTimestamp("remoteScreenCommandAt")?.toDate()?.time ?: return@addSnapshotListener
-                // Ignore cached stop commands that belong to a previous session.
                 if (command == "screen_off" && commandAtMs > sessionStartedAtMs) {
                     Log.i(TAG, "Stopping for current-session screen_off command.")
                     stopSelf()
@@ -173,9 +178,7 @@ class AgoraScreenMirrorService : Service() {
             .build()
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
-        }
+        } else startForeground(NOTIFICATION_ID, notification)
     }
 
     private fun createNotificationChannel() {
@@ -186,11 +189,10 @@ class AgoraScreenMirrorService : Service() {
     }
 
     override fun onDestroy() {
+        serviceScope.cancel()
         commandListener?.remove()
         commandListener = null
-        projectionCallback?.let { callback ->
-            try { projection?.unregisterCallback(callback) } catch (_: Exception) {}
-        }
+        projectionCallback?.let { callback -> try { projection?.unregisterCallback(callback) } catch (_: Exception) {} }
         projectionCallback = null
         engine?.let { rtc ->
             try { rtc.stopScreenCapture() } catch (_: Exception) {}
