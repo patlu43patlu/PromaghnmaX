@@ -1,6 +1,9 @@
 package com.promagh.parent.ui
 
 import com.promagh.parent.DashboardVectorIcon
+import com.promagh.parent.MainActivity
+import com.promagh.parent.AgoraScreenMirrorViewerActivity
+import android.content.Intent
 import com.promagh.parent.R
 import com.promagh.parent.livekit.RemoteServerProbe
 import com.promagh.parent.livekit.RemoteTokenClient
@@ -579,7 +582,19 @@ internal class ParentServerManager(
         header.addView(iosText(
             "Kredensial Cermin Agora disimpan terenkripsi di Worker dan terpisah dari slot Live Camera. App Certificate tidak dikirim ke perangkat.",
             13f, iosSecondaryLabel
-        ).apply { setPadding(dp(2), 0, dp(2), dp(14)) })
+        ).apply { setPadding(dp(2), 0, dp(2), dp(10)) })
+        header.addView(iosFilledButton("Buka Cermin Agora") {
+            val host = context as? MainActivity
+            val code = host?.selectedChildCode
+            if (code.isNullOrBlank()) {
+                toast("Pilih perangkat nmaX yang terhubung terlebih dahulu.")
+            } else if (host.remotePageOpen || host.remoteMediaPageOpen) {
+                toast("Tutup sesi remote yang sedang aktif terlebih dahulu.")
+            } else {
+                context.startActivity(Intent(context, AgoraScreenMirrorViewerActivity::class.java)
+                    .putExtra(AgoraScreenMirrorViewerActivity.EXTRA_PAIRING_CODE, code))
+            }
+        }, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(12) })
         root.addView(header, matchWrap())
 
         val area = LinearLayout(context).apply {
