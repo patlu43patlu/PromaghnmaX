@@ -1,0 +1,227 @@
+package com.promagh.parent
+
+import android.app.Activity
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.PopupWindow
+import android.widget.TextView
+
+/** Vector-only controls. Agora session logic stays in the Activity. */
+class LiveCameraControls(
+    private val activity: Activity,
+    private val onClose: () -> Unit,
+    private val onZoomSelected: (String) -> Unit,
+    private val onSwitchCamera: () -> Unit,
+    private val onFullscreen: () -> Unit,
+    private val onAudioToggle: (Boolean) -> Unit,
+    private val onFlashToggle: (Boolean) -> Unit
+) {
+    private var zoom = "1.0"
+    private var audioOn = false
+    private var flashOn = false
+    private var frontCamera = false
+    private var enabled = false
+    private lateinit var bar: LinearLayout
+    private lateinit var zoomValue: TextView
+    private var audioIcon: VectorIcon? = null
+    private var flashIcon: VectorIcon? = null
+    private var zoomPopup: PopupWindow? = null
+    private var morePopup: PopupWindow? = null
+
+    fun create(): LinearLayout {
+        bar = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            setBackgroundColor(Color.BLACK)
+        }
+        addIcon(Kind.CLOSE, "Tutup") { onClose() }
+        val zoomGroup = LinearLayout(activity).apply { gravity = Gravity.CENTER }
+        val zoomIcon = VectorIcon(activity, Kind.ZOOM).apply {
+            contentDescription = "Zoom"
+            setOnClickListener { showZoom(this) }
+        }
+        zoomGroup.addView(zoomIcon, lp(dp(38), dp(48)))
+        zoomValue = TextView(activity).apply {
+            text = "1.0×"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setOnClickListener { showZoom(zoomIcon) }
+        }
+        zoomGroup.addView(zoomValue, lp(-2, dp(48)))
+        bar.addView(zoomGroup, lp(0, dp(48), 1f))
+        addIcon(Kind.SWITCH, "Ganti kamera") {
+            frontCamera = !frontCamera
+            updateFlash()
+            onSwitchCamera()
+        }
+        addIcon(Kind.FULL, "Layar penuh") { onFullscreen() }
+        addIcon(Kind.MORE, "Kontrol lainnya") { showMore(it) }
+        setEnabled(false)
+        return bar
+    }
+
+    fun setEnabled(value: Boolean) {
+        enabled = value
+        if (::bar.isInitialized) setTreeEnabled(bar, value)
+    }
+
+    fun setZoom(value: String) {
+        zoom = value
+        if (::zoomValue.isInitialized) zoomValue.text = "${value}×"
+    }
+
+    fun setAudioEnabled(value: Boolean) {
+        audioOn = value
+        audioIcon?.setKind(if (value) Kind.AUDIO_ON else Kind.AUDIO_OFF)
+    }
+
+    fun setFlashEnabled(value: Boolean) {
+        flashOn = value
+        flashIcon?.setKind(if (value) Kind.FLASH_ON else Kind.FLASH_OFF)
+    }
+
+    private fun addIcon(kind: Kind, description: String, action: (View) -> Unit) {
+        val icon = VectorIcon(activity, kind).apply {
+            contentDescription = description
+            setOnClickListener { if (enabled) action(this) }
+        }
+        bar.addView(icon, lp(0, dp(48), 1f))
+    }
+
+    private fun showZoom(anchor: View) {
+        if (!enabled) return
+        zoomPopup?.dismiss()
+        val panel = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setBackgroundColor(Color.rgb(30, 30, 30))
+        }
+        listOf("1.0", "1.5", "2.0", "3.0").forEach { value ->
+            panel.addView(TextView(activity).apply {
+                text = (if (value == zoom) "✓  " else "    ") + value + "×"
+                textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), 0, dp(16), 0)
+                setOnClickListener {
+                    setZoom(value)
+                    zoomPopup?.dismiss()
+                    onZoomSelected(value)
+                }
+            }, lp(dp(124), dp(44)))
+        }
+        zoomPopup = PopupWindow(panel, -2, -2, true).apply {
+            isOutsideTouchable = true
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            showAsDropDown(anchor, 0, -dp(4), Gravity.CENTER)
+        }
+    }
+
+    private fun showMore(anchor: View) {
+        if (!enabled) return
+        morePopup?.dismiss()
+        val panel = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setBackgroundColor(Color.rgb(25, 25, 25))
+        }
+        audioIcon = VectorIcon(activity, if (audioOn) Kind.AUDIO_ON else Kind.AUDIO_OFF).apply {
+            contentDescription = if (audioOn) "Audio aktif" else "Audio nonaktif"
+            setOnClickListener { if (enabled) onAudioToggle(!audioOn) }
+        }
+        flashIcon = VectorIcon(activity, if (flashOn) Kind.FLASH_ON else Kind.FLASH_OFF).apply {
+            contentDescription = if (flashOn) "Flash aktif" else "Flash nonaktif"
+            alpha = if (frontCamera) 0.25f else 1f
+            isEnabled = !frontCamera
+            setOnClickListener { if (enabled && !frontCamera) onFlashToggle(!flashOn) }
+        }
+        panel.addView(audioIcon, lp(dp(58), dp(54)))
+        panel.addView(flashIcon, lp(dp(58), dp(54)))
+        morePopup = PopupWindow(panel, -2, -2, true).apply {
+            isOutsideTouchable = true
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            showAsDropDown(anchor, -dp(64), -dp(4), Gravity.END)
+        }
+    }
+
+    private fun updateFlash() {
+        flashIcon?.apply {
+            alpha = if (frontCamera) 0.25f else 1f
+            isEnabled = !frontCamera
+        }
+    }
+
+    private fun setTreeEnabled(view: View, value: Boolean) {
+        view.isEnabled = value
+        if (view is ViewGroup) for (i in 0 until view.childCount) setTreeEnabled(view.getChildAt(i), value)
+    }
+
+    private fun lp(w: Int, h: Int, weight: Float = 0f) = LinearLayout.LayoutParams(w, h, weight)
+    private fun dp(v: Int) = (v * activity.resources.displayMetrics.density).toInt()
+
+    private enum class Kind { CLOSE, ZOOM, SWITCH, FULL, MORE, AUDIO_ON, AUDIO_OFF, FLASH_ON, FLASH_OFF }
+
+    private class VectorIcon(activity: Activity, private var kind: Kind) : View(activity) {
+        private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 3.4f
+            strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+        }
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
+        fun setKind(value: Kind) { kind = value; invalidate() }
+
+        override fun onDraw(c: Canvas) {
+            super.onDraw(c)
+            val side = minOf(width, height) * 0.46f
+            c.save()
+            c.translate(width / 2f - side / 2f, height / 2f - side / 2f)
+            c.scale(side / 48f, side / 48f)
+            when (kind) {
+                Kind.CLOSE -> { c.drawLine(14f,14f,34f,34f,stroke); c.drawLine(34f,14f,14f,34f,stroke) }
+                Kind.ZOOM -> {
+                    c.drawCircle(20f,20f,12f,stroke); c.drawLine(29f,29f,41f,41f,stroke)
+                    c.drawLine(14f,20f,26f,20f,stroke); c.drawLine(20f,14f,20f,26f,stroke)
+                }
+                Kind.SWITCH -> {
+                    c.drawArc(RectF(8f,8f,40f,40f),205f,145f,false,stroke)
+                    c.drawLine(8f,8f,8f,18f,stroke); c.drawLine(8f,8f,18f,8f,stroke)
+                    c.drawArc(RectF(8f,8f,40f,40f),25f,145f,false,stroke)
+                    c.drawLine(40f,40f,40f,30f,stroke); c.drawLine(40f,40f,30f,40f,stroke)
+                }
+                Kind.FULL -> {
+                    c.drawLine(8f,18f,8f,8f,stroke); c.drawLine(8f,8f,18f,8f,stroke)
+                    c.drawLine(30f,8f,40f,8f,stroke); c.drawLine(40f,8f,40f,18f,stroke)
+                    c.drawLine(8f,30f,8f,40f,stroke); c.drawLine(8f,40f,18f,40f,stroke)
+                    c.drawLine(30f,40f,40f,40f,stroke); c.drawLine(40f,40f,40f,30f,stroke)
+                }
+                Kind.MORE -> { c.drawCircle(24f,10f,3.5f,fill); c.drawCircle(24f,24f,3.5f,fill); c.drawCircle(24f,38f,3.5f,fill) }
+                Kind.AUDIO_ON, Kind.AUDIO_OFF -> {
+                    val p = Path().apply { moveTo(8f,19f); lineTo(16f,19f); lineTo(27f,10f); lineTo(27f,38f); lineTo(16f,29f); lineTo(8f,29f); close() }
+                    c.drawPath(p,fill)
+                    if (kind == Kind.AUDIO_ON) {
+                        c.drawArc(RectF(20f,12f,42f,36f),-55f,110f,false,stroke)
+                        c.drawArc(RectF(17f,6f,48f,42f),-55f,110f,false,stroke)
+                    } else { c.drawLine(32f,17f,43f,31f,stroke); c.drawLine(43f,17f,32f,31f,stroke) }
+                }
+                Kind.FLASH_ON, Kind.FLASH_OFF -> {
+                    val p = Path().apply { moveTo(27f,5f); lineTo(13f,26f); lineTo(23f,26f); lineTo(19f,43f); lineTo(36f,19f); lineTo(26f,19f); close() }
+                    c.drawPath(p,fill)
+                    if (kind == Kind.FLASH_OFF) c.drawLine(8f,8f,40f,40f,stroke)
+                }
+            }
+            c.restore()
+        }
+    }
+}
