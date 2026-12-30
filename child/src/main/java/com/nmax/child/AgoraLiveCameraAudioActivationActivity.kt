@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 
 /** User-initiated handoff for the microphone's Android while-in-use restriction. */
@@ -43,8 +45,11 @@ class AgoraLiveCameraAudioActivationActivity : Activity() {
             )
         } catch (_: Exception) {
             Toast.makeText(this, "Sesi Agora tidak tersedia. Mulai ulang Live Camera dari Promagh.", Toast.LENGTH_LONG).show()
+            finish()
+            return
         }
-        finish()
+        // Keep this visible activity alive briefly so Android recognizes the microphone handoff as user-initiated.
+        Handler(Looper.getMainLooper()).postDelayed({ finish() }, 900L)
     }
 
     companion object {
