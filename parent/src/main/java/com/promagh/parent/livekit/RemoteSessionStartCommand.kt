@@ -20,7 +20,8 @@ internal object RemoteSessionStartCommand {
         } else {
             command.putAll(mapOf(
                 "remoteCameraCommand" to "start",
-                "remoteCameraCommandAt" to FieldValue.serverTimestamp()
+                "remoteCameraCommandAt" to FieldValue.serverTimestamp(),
+                "remoteCameraSessionId" to RemoteCameraSessionId.newLiveKit()
             ))
         }
         return command
