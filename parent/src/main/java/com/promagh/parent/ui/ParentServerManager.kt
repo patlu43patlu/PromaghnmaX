@@ -585,14 +585,18 @@ internal class ParentServerManager(
         ).apply { setPadding(dp(2), 0, dp(2), dp(10)) })
         header.addView(iosFilledButton("Buka Cermin Agora") {
             val host = context as? MainActivity
-            val code = host?.selectedChildCode
-            if (code.isNullOrBlank()) {
-                toast("Pilih perangkat nmaX yang terhubung terlebih dahulu.")
-            } else if (host.remotePageOpen || host.remoteMediaPageOpen) {
-                toast("Tutup sesi remote yang sedang aktif terlebih dahulu.")
+            if (host == null) {
+                toast("Halaman Cermin Agora hanya dapat dibuka dari Promagh.")
             } else {
-                context.startActivity(Intent(context, AgoraScreenMirrorViewerActivity::class.java)
-                    .putExtra(AgoraScreenMirrorViewerActivity.EXTRA_PAIRING_CODE, code))
+                val code = host.selectedChildCode
+                if (code.isNullOrBlank()) {
+                    toast("Pilih perangkat nmaX yang terhubung terlebih dahulu.")
+                } else if (host.remotePageOpen || host.remoteMediaPageOpen) {
+                    toast("Tutup sesi remote yang sedang aktif terlebih dahulu.")
+                } else {
+                    context.startActivity(Intent(context, AgoraScreenMirrorViewerActivity::class.java)
+                        .putExtra(AgoraScreenMirrorViewerActivity.EXTRA_PAIRING_CODE, code))
+                }
             }
         }, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(12) })
         root.addView(header, matchWrap())
