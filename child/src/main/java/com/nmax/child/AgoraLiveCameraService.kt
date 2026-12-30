@@ -17,6 +17,7 @@ import io.agora.rtc2.Constants
 import io.agora.rtc2.IRtcEngineEventHandler
 import io.agora.rtc2.RtcEngine
 import io.agora.rtc2.RtcEngineConfig
+import io.agora.rtc2.video.VideoEncoderConfiguration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -185,7 +186,9 @@ class AgoraLiveCameraService : Service() {
                     }
                     else -> {
                         val command = snapshot.getString("remoteCameraCommand").orEmpty()
-                        if (command.startsWith("zoom_")) {
+                        if (command.startsWith("res_")) {
+                            applyResolution(command.removePrefix("res_"))
+                        } else if (command.startsWith("zoom_")) {
                             val requested = command.removePrefix("zoom_").toFloatOrNull()
                             if (requested != null) {
                                 val rtc = engine
@@ -199,6 +202,25 @@ class AgoraLiveCameraService : Service() {
                 }
             }
         return true
+    }
+
+    private fun applyResolution(resolution: String) {
+        val dimensions = when (resolution) {
+            "360p" -> VideoEncoderConfiguration.VD_640x360
+            "540p" -> VideoEncoderConfiguration.VD_960x540
+            "720p" -> VideoEncoderConfiguration.VD_1280x720
+            else -> return
+        }
+        val config = VideoEncoderConfiguration(
+            dimensions,
+            VideoEncoderConfiguration.FRAME_RATE.FRAME_RATE_FPS_15,
+            VideoEncoderConfiguration.STANDARD_BITRATE,
+            VideoEncoderConfiguration.ORIENTATION_MODE.ORIENTATION_MODE_ADAPTIVE
+        )
+        // Prioritise smooth motion over sharpness on weak networks.
+        config.degradationPrefer = VideoEncoderConfiguration.DEGRADATION_PREFERENCE.MAINTAIN_FRAMERATE
+        val result = engine?.setVideoEncoderConfiguration(config) ?: -1
+        if (result != 0) startForegroundCompat("Agora gagal mengubah resolusi (kode $result).")
     }
 
     private fun startForegroundCompat(message: String) {
