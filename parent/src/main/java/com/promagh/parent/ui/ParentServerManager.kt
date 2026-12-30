@@ -99,7 +99,7 @@ internal class ParentServerManager(
                 } catch (_: Exception) {
                     agoraStatusViews.values.forEach { pill(it, "Gagal memeriksa", iosOrange, pillOrangeBg) }
                 }
-                if (isPageOpen() && selectedTab == "agora") handler.postDelayed(this@object, 60_000L)
+                if (isPageOpen() && selectedTab == "agora") handler.postDelayed(agoraRefreshRunnable, 60_000L)
             }
         }
     }
@@ -549,7 +549,8 @@ internal class ParentServerManager(
         val certInput = field("Agora App Certificate", true)
         form.addView(appIdInput, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(9) })
         form.addView(certInput, LinearLayout.LayoutParams(-1, dp(50)))
-        val save = iosFilledButton("Simpan konfigurasi") {
+        lateinit var save: View
+        save = iosFilledButton("Simpan konfigurasi") {
             val appId = appIdInput.text.toString().trim()
             val certificate = certInput.text.toString().trim()
             if (appId.isBlank() || certificate.isBlank()) {
