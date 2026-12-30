@@ -198,10 +198,13 @@ class LiveCameraControls(
                     c.drawLine(14f,20f,26f,20f,stroke); c.drawLine(20f,14f,20f,26f,stroke)
                 }
                 Kind.SWITCH -> {
-                    c.drawArc(RectF(8f,8f,40f,40f),205f,145f,false,stroke)
-                    c.drawLine(8f,8f,8f,18f,stroke); c.drawLine(8f,8f,18f,8f,stroke)
-                    c.drawArc(RectF(8f,8f,40f,40f),25f,145f,false,stroke)
-                    c.drawLine(40f,40f,40f,30f,stroke); c.drawLine(40f,40f,30f,40f,stroke)
+                    c.drawCircle(24f,24f,19f,stroke)
+                    c.drawCircle(24f,24f,12f,stroke)
+                    c.drawCircle(24f,24f,5f,stroke)
+                    c.drawLine(24f,5f,24f,9f,stroke)
+                    c.drawLine(43f,24f,39f,24f,stroke)
+                    c.drawLine(24f,43f,24f,39f,stroke)
+                    c.drawLine(5f,24f,9f,24f,stroke)
                 }
                 Kind.FULL -> {
                     c.drawLine(8f,18f,8f,8f,stroke); c.drawLine(8f,8f,18f,8f,stroke)
