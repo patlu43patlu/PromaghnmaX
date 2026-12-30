@@ -230,8 +230,20 @@ class LiveCameraControls(
                     }
                 }
                 Kind.FLASH_ON, Kind.FLASH_OFF -> {
-                    val p = Path().apply { moveTo(27f,5f); lineTo(13f,26f); lineTo(23f,26f); lineTo(19f,43f); lineTo(36f,19f); lineTo(26f,19f); close() }
-                    c.drawPath(p,fill)
+                    // Modern flashlight: horizontal head band, tapered neck and rounded handle.
+                    c.drawLine(14f,5f,11f,9f,stroke)
+                    c.drawLine(24f,3f,24f,8f,stroke)
+                    c.drawLine(34f,5f,37f,9f,stroke)
+                    c.drawRoundRect(RectF(7f,12f,41f,20f),3f,3f,fill)
+                    val beam = Path().apply {
+                        moveTo(9f,20f); lineTo(39f,20f); lineTo(33f,29f)
+                        lineTo(29f,33f); lineTo(29f,42f)
+                        quadTo(29f,45f,26f,45f; lineTo(22f,45f)
+                        quadTo(19f,45f,19f,42f); lineTo(19f,33f)
+                        lineTo(15f,29f); close()
+                    }
+                    c.drawPath(beam,fill)
+                    c.drawRoundRect(RectF(22f,34f,26f,40f),2f,2f,android.graphics.Paint(fill).apply { color = Color.BLACK })
                     if (kind == Kind.FLASH_OFF) c.drawLine(8f,8f,40f,40f,stroke)
                 }
             }
