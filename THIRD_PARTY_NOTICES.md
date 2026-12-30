@@ -10,4 +10,4 @@ The supplied SVG attribution identifies the artwork as from the Noun Project. Th
 
 Expand icon artwork: **Created by Bambang Tirta Suganda from the Noun Project**.
 
-The supplied SVG attribution identifies the artwork as from the Noun Project. The source attribution states **CC BY 3.0**. The icon is adapted as a white Android Vector Drawable for the Live Camera fullscreen control. Creator attribution is kept in this notice and is not displayed in the app UI.
+The supplied SVG attribution identifies the artwork as from the Noun Project. The SVG provided for this change does not state a license; confirm the applicable license before distributing the app. The icon is adapted as a white Android Vector Drawable for the Live Camera fullscreen control. Creator attribution is kept in this notice and is not displayed in the app UI.
