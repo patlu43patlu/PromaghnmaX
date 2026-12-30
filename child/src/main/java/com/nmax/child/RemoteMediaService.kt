@@ -1249,7 +1249,7 @@ class RemoteMediaService : LifecycleService() {
     }
 
     private fun stopRemoteSession() {
-        activeCameraSessionId?.let { RemoteCameraCaptureLease.release("livekit", it) }
+        val stoppingSessionId = activeCameraSessionId
         activeCameraSessionId = null
         CameraDiagnostics.record(this@RemoteMediaService, "SESSION_STOP_REQUESTED", "sesi kamera dihentikan setelah penonton terakhir keluar")
         networkRecoveryJob?.cancel()
@@ -1267,6 +1267,7 @@ class RemoteMediaService : LifecycleService() {
         val activeRoom = room
         if (activeRoom == null) {
             disconnectRoom()
+            stoppingSessionId?.let { RemoteCameraCaptureLease.release("livekit", it) }
             updateNotification("Mode siaga aktif. Kamera dan mikrofon mati; tidak ada media yang dikirim.")
             return
         }
@@ -1280,6 +1281,7 @@ class RemoteMediaService : LifecycleService() {
                 if (room === activeRoom) {
                     disconnectRoom()
                 }
+                stoppingSessionId?.let { RemoteCameraCaptureLease.release("livekit", it) }
                 updateNotification("Mode siaga aktif. Kamera dan mikrofon mati; tidak ada media yang dikirim.")
             }
         }
@@ -1582,9 +1584,10 @@ class RemoteMediaService : LifecycleService() {
         }
         standaloneAudioRoom = null
         standaloneAudioMicEnabled = false
-        activeCameraSessionId?.let { RemoteCameraCaptureLease.release("livekit", it) }
+        val endingSessionId = activeCameraSessionId
         activeCameraSessionId = null
         disconnectRoom()
+        endingSessionId?.let { RemoteCameraCaptureLease.release("livekit", it) }
         scope.cancel()
         super.onDestroy()
     }
