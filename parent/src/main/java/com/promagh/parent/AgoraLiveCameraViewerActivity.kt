@@ -35,7 +35,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (activeInstance) {
+        if (activeInstance || !AgoraRtcEngineLease.acquire("live_camera")) {
             finish()
             return
         }
@@ -56,6 +56,13 @@ class AgoraLiveCameraViewerActivity : Activity() {
             textSize = 18f
             setTextColor(Color.WHITE)
         }, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(TextView(this).apply {
+            text = "Atur"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), dp(8), dp(8), dp(8))
+            setOnClickListener { startActivity(Intent(this@AgoraLiveCameraViewerActivity, AgoraLiveCameraConfigActivity::class.java)) }
+        })
         header.addView(TextView(this).apply {
             text = "Tutup"
             textSize = 14f
@@ -196,6 +203,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
         }
         engine = null
         try { RtcEngine.destroy() } catch (_: Exception) {}
+        AgoraRtcEngineLease.release("live_camera")
         activeInstance = false
         super.onDestroy()
     }
