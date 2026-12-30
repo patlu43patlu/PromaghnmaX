@@ -59,6 +59,10 @@ class CameraActivationActivity : Activity() {
                 RemoteMediaService.EXTRA_SERVER_SLOT,
                 intent?.getIntExtra(EXTRA_SERVER_SLOT, 0) ?: 0
             )
+            .putExtra(
+                RemoteMediaService.EXTRA_SESSION_ID,
+                intent?.getStringExtra(EXTRA_SESSION_ID).orEmpty()
+            )
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(serviceIntent)
@@ -79,5 +83,6 @@ class CameraActivationActivity : Activity() {
 
     companion object {
         const val EXTRA_SERVER_SLOT = "com.nmax.child.camera_activation_server_slot"
+        const val EXTRA_SESSION_ID = "com.nmax.child.camera_activation_session_id"
     }
 }
