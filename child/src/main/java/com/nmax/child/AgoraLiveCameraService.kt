@@ -1,0 +1,183 @@
+package com.nmax.child
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.util.Log
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
+import io.agora.rtc2.ChannelMediaOptions
+import io.agora.rtc2.Constants
+import io.agora.rtc2.IRtcEngineEventHandler
+import io.agora.rtc2.RtcEngine
+import io.agora.rtc2.RtcEngineConfig
+
+/**
+ * Dedicated Agora camera publisher. It does not use MediaProjection and does
+ * not share the LiveKit RemoteMediaService or Screen Mirror command channel.
+ */
+class AgoraLiveCameraService : Service() {
+    private var engine: RtcEngine? = null
+    private var commandListener: ListenerRegistration? = null
+    private var activeSessionId: String? = null
+    private var hasSeenViewer = false
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (intent?.action != ACTION_START || engine != null) return START_NOT_STICKY
+
+        val sessionId = intent.getStringExtra(EXTRA_SESSION_ID).orEmpty()
+        if (!RemoteCameraSessionId.isAgora(sessionId)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            startForegroundCompat("Agora Live Camera gagal: izin kamera belum diberikan.")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!RemoteCameraCaptureLease.acquire("agora", sessionId)) {
+            startForegroundCompat("Kamera sedang digunakan provider lain. Akhiri sesi aktif terlebih dahulu.")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        activeSessionId = sessionId
+        startForegroundCompat("Menyiapkan Agora Live Camera…")
+        try {
+            val config = AgoraLiveCameraConfigStore.load(this)
+                ?: throw IllegalStateException("Konfigurasi Agora Live Camera nmaX belum diisi.")
+            require(config.uid > 0) { "UID pengirim nmaX harus lebih besar dari 0." }
+            check(listenForSessionEnd(sessionId)) { "Kode pemasangan nmaX tidak tersedia." }
+
+            val handler = object : IRtcEngineEventHandler() {
+                override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
+                    startForegroundCompat("Kamera nmaX sedang dikirim melalui Agora.")
+                }
+
+                override fun onUserJoined(uid: Int, elapsed: Int) {
+                    hasSeenViewer = true
+                    startForegroundCompat("Promagh menerima kamera nmaX melalui Agora.")
+                }
+
+                override fun onUserOffline(uid: Int, reason: Int) {
+                    if (hasSeenViewer) {
+                        Log.i(TAG, "Agora viewer left; stopping camera session.")
+                        stopSelf()
+                    }
+                }
+
+                override fun onError(err: Int) {
+                    Log.e(TAG, "Agora camera error=$err ${RtcEngine.getErrorDescription(err)}")
+                    startForegroundCompat("Agora Live Camera gagal (kode $err).")
+                }
+            }
+            val rtcConfig = RtcEngineConfig().apply {
+                mContext = applicationContext
+                mAppId = config.appId
+                mEventHandler = handler
+                mChannelProfile = Constants.CHANNEL_PROFILE_LIVE_BROADCASTING
+            }
+            val rtc = RtcEngine.create(rtcConfig)
+            engine = rtc
+            check(rtc.enableVideo() == 0) { "Agora tidak dapat mengaktifkan video kamera." }
+            val options = ChannelMediaOptions().apply {
+                clientRoleType = Constants.CLIENT_ROLE_BROADCASTER
+                publishCameraTrack = true
+                publishMicrophoneTrack = false
+                publishScreenCaptureVideo = false
+                autoSubscribeAudio = false
+                autoSubscribeVideo = false
+            }
+            val result = rtc.joinChannel(config.token, config.channel, config.uid, options)
+            check(result == 0) { "Agora gagal bergabung ke channel (kode $result)." }
+        } catch (error: Throwable) {
+            Log.e(TAG, "Unable to start Agora Live Camera", error)
+            startForegroundCompat("Agora Live Camera gagal: ${error.localizedMessage ?: "periksa konfigurasi"}")
+            stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun listenForSessionEnd(sessionId: String): Boolean {
+        val code = NmaxPreferences.get(this).getString("paired_code", null)
+            ?.takeIf { it.isNotBlank() } ?: return false
+        commandListener?.remove()
+        commandListener = FirebaseFirestore.getInstance()
+            .collection("pairingCodes").document(code)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
+                val currentSessionId = snapshot.getString("remoteCameraSessionId").orEmpty()
+                if (currentSessionId != sessionId) {
+                    stopSelf()
+                    return@addSnapshotListener
+                }
+                if (snapshot.getString("remoteCameraCommand") == "stop") {
+                    stopSelf()
+                }
+            }
+        return true
+    }
+
+    private fun startForegroundCompat(message: String) {
+        val notification = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
+            else Notification.Builder(this))
+            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setContentTitle("nmaX • Agora Live Camera")
+            .setContentText(message)
+            .setOngoing(true)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .build()
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(CHANNEL_ID, "Agora Live Camera", NotificationManager.IMPORTANCE_LOW)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    override fun onDestroy() {
+        commandListener?.remove()
+        commandListener = null
+        engine?.let { rtc ->
+            try { rtc.leaveChannel() } catch (_: Exception) {}
+        }
+        engine = null
+        try { RtcEngine.destroy() } catch (_: Exception) {}
+        activeSessionId?.let { RemoteCameraCaptureLease.release("agora", it) }
+        activeSessionId = null
+        stopForeground(true)
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val ACTION_START = "com.nmax.child.AGORALIVE_CAMERA_START"
+        const val ACTION_STOP = "com.nmax.child.AGORALIVE_CAMERA_STOP"
+        const val EXTRA_SESSION_ID = "agora_live_camera_session_id"
+        private const val CHANNEL_ID = "nmax_agora_live_camera"
+        private const val NOTIFICATION_ID = 7530
+        private const val TAG = "AgoraLiveCamera"
+    }
+}
