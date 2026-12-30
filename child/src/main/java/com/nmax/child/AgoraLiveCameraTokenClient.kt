@@ -76,6 +76,20 @@ internal object AgoraLiveCameraTokenClient {
         TokenSession(appId, channel, uid, token, slot)
     }
 
+    suspend fun reportInvalidCredentials(pairingCode: String, slot: Int) {
+        runCatching {
+            post(
+                JSONObject()
+                    .put("action", "report_agora_camera_status")
+                    .put("pairingCode", pairingCode)
+                    .put("role", "child")
+                    .put("feature", "agora_camera")
+                    .put("slot", slot)
+                    .put("status", "invalid_credentials")
+            )
+        }
+    }
+
     suspend fun reportActive(pairingCode: String, slot: Int) {
         runCatching {
             post(
