@@ -13,6 +13,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.promagh.parent.livekit.RemoteCameraSessionId
 import com.promagh.parent.livekit.AgoraLiveCameraServerClient
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -193,6 +194,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
                 val result = rtc.joinChannel(session.token, session.channel, session.uid, options)
                 check(result == 0) { "Agora gagal bergabung ke channel (kode $result)." }
             } catch (error: Throwable) {
+                if (error is CancellationException) throw error
                 showStatus("Tidak dapat memulai Agora Live Camera: ${error.localizedMessage ?: "periksa koneksi Worker"}")
             }
         }
