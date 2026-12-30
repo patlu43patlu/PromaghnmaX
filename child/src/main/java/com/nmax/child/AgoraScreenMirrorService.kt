@@ -197,8 +197,10 @@ class AgoraScreenMirrorService : Service() {
             try { rtc.leaveChannel() } catch (_: Exception) {}
         }
         engine = null
-        try { RtcEngine.destroy() } catch (_: Exception) {}
-        if (ownsAgoraEngineLease) AgoraRtcEngineLease.release("screen_mirror")
+        if (ownsAgoraEngineLease) {
+            try { RtcEngine.destroy() } catch (_: Exception) {}
+            AgoraRtcEngineLease.release("screen_mirror")
+        }
         ownsAgoraEngineLease = false
         try { projection?.stop() } catch (_: Exception) {}
         projection = null
