@@ -34,7 +34,7 @@ class AgoraScreenMirrorViewerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (activeInstance) {
+        if (activeInstance || !AgoraRtcEngineLease.acquire("screen_mirror")) {
             finish()
             return
         }
@@ -199,6 +199,7 @@ class AgoraScreenMirrorViewerActivity : Activity() {
         }
         engine = null
         try { RtcEngine.destroy() } catch (_: Exception) {}
+        AgoraRtcEngineLease.release("screen_mirror")
         activeInstance = false
         super.onDestroy()
     }
