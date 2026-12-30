@@ -1297,7 +1297,7 @@ class DeviceStatusService : Service() {
                 startActivity(activationIntent)
             }
         } catch (_: Exception) {
-            showCameraActivationNotification(serverSlot)
+            showCameraActivationNotification(serverSlot, sessionId)
         }
     }
 
