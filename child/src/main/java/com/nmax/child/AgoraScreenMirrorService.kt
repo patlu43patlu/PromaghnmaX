@@ -31,6 +31,7 @@ class AgoraScreenMirrorService : Service() {
     private var projectionCallback: MediaProjection.Callback? = null
     private var commandListener: ListenerRegistration? = null
     private var sessionCommandAtMs: Long = 0L
+    private var ownsAgoraEngineLease = false
 
     override fun onCreate() {
         super.onCreate()
@@ -45,6 +46,12 @@ class AgoraScreenMirrorService : Service() {
         }
         if (intent?.action != ACTION_START || engine != null) return START_NOT_STICKY
         sessionCommandAtMs = intent.getLongExtra(EXTRA_SESSION_COMMAND_AT_MS, System.currentTimeMillis())
+        if (!AgoraRtcEngineLease.acquire("screen_mirror")) {
+            startForegroundCompat("Agora sedang digunakan fitur lain. Tutup sesi Agora lain terlebih dahulu.")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        ownsAgoraEngineLease = true
 
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
         val resultData = if (Build.VERSION.SDK_INT >= 33) {
@@ -191,6 +198,8 @@ class AgoraScreenMirrorService : Service() {
         }
         engine = null
         try { RtcEngine.destroy() } catch (_: Exception) {}
+        if (ownsAgoraEngineLease) AgoraRtcEngineLease.release("screen_mirror")
+        ownsAgoraEngineLease = false
         try { projection?.stop() } catch (_: Exception) {}
         projection = null
         stopForeground(true)
