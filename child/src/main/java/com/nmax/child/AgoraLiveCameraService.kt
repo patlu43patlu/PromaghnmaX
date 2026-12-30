@@ -14,6 +14,7 @@ import android.os.IBinder
 import android.util.Log
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
 import io.agora.rtc2.ChannelMediaOptions
 import io.agora.rtc2.Constants
 import io.agora.rtc2.IRtcEngineEventHandler
@@ -174,7 +175,7 @@ class AgoraLiveCameraService : Service() {
         commandListener?.remove()
         commandListener = FirebaseFirestore.getInstance()
             .collection("pairingCodes").document(code)
-            .addSnapshotListener { snapshot, error ->
+            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
                 if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
                 val currentSessionId = snapshot.getString("remoteCameraSessionId").orEmpty()
                 if (currentSessionId != sessionId) {
@@ -218,6 +219,7 @@ class AgoraLiveCameraService : Service() {
     }
 
     private fun applyAudioCommand(snapshot: com.google.firebase.firestore.DocumentSnapshot) {
+        if (snapshot.metadata.isFromCache) return
         val at = snapshot.getTimestamp("remoteAudioCommandAt")
         if (!hasAudioCommandBaseline) {
             hasAudioCommandBaseline = true
@@ -245,6 +247,7 @@ class AgoraLiveCameraService : Service() {
     }
 
     private fun applyResolutionCommand(snapshot: com.google.firebase.firestore.DocumentSnapshot) {
+        if (snapshot.metadata.isFromCache) return
         val at = snapshot.getTimestamp("remoteCameraResolutionCommandAt")
         if (!hasResolutionCommandBaseline) {
             hasResolutionCommandBaseline = true
@@ -371,7 +374,7 @@ class AgoraLiveCameraService : Service() {
         val notification = notificationBuilder.build()
         if (Build.VERSION.SDK_INT >= 29) {
             val serviceTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
-                if (audioEnabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+                (if (audioEnabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
             startForeground(NOTIFICATION_ID, notification, serviceTypes)
         } else {
             startForeground(NOTIFICATION_ID, notification)
