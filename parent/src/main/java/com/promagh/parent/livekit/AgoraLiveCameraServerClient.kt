@@ -121,7 +121,7 @@ internal object AgoraLiveCameraServerClient {
         if (appId.isBlank() || channel.isBlank() || token.isBlank() || uid <= 0 || slot !in 1..15) {
             throw IllegalStateException("Respons token Agora dari Worker belum lengkap.")
         }
-        TokenSession(appId, channel, uid, token, slot)
+        return TokenSession(appId, channel, uid, token, slot)
     }
 
     suspend fun reportInvalidCredentials(pairingCode: String, role: String, slot: Int) {
