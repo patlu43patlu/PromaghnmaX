@@ -10,13 +10,12 @@ import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Retrieves the exact server slot selected by Promagh; nmaX never scans or switches slots. */
+/** Retrieves the active short-lived session created by Promagh; nmaX never selects or scans server slots. */
 internal object AgoraScreenMirrorTokenClient {
     data class TokenSession(val appId: String, val channel: String, val uid: Int, val token: String, val serverSlot: Int)
 
-    suspend fun requestToken(pairingCode: String, preferredSlot: Int): TokenSession = withContext(Dispatchers.IO) {
+    suspend fun requestToken(pairingCode: String): TokenSession = withContext(Dispatchers.IO) {
         require(pairingCode.matches(Regex("^[0-9]{8}$")))
-        require(preferredSlot in 1..15)
         val user = FirebaseAuth.getInstance().currentUser ?: throw IllegalStateException("Akun nmaX belum tersedia.")
         val idToken = user.getIdToken(false).await().token ?: throw IllegalStateException("Token Firebase tidak tersedia.")
         val connection = (URL(BuildConfig.REMOTE_TOKEN_ENDPOINT).openConnection() as HttpURLConnection).apply {
@@ -29,7 +28,7 @@ internal object AgoraScreenMirrorTokenClient {
         }
         try {
             val body = JSONObject().put("pairingCode", pairingCode).put("role", "child")
-                .put("feature", "agora_screen_mirror").put("preferredServerSlot", preferredSlot)
+                .put("feature", "agora_screen_mirror")
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
@@ -43,7 +42,7 @@ internal object AgoraScreenMirrorTokenClient {
             val token = response.optString("participantToken")
             val uid = response.optInt("uid")
             val slot = response.optInt("serverSlot")
-            if (appId.isBlank() || channel.isBlank() || token.isBlank() || uid <= 0 || slot != preferredSlot) {
+            if (appId.isBlank() || channel.isBlank() || token.isBlank() || uid <= 0 || slot !in 1..15) {
                 throw IllegalStateException("Worker tidak mengembalikan sesi Cermin Agora yang dipilih Promagh.")
             }
             TokenSession(appId, channel, uid, token, slot)
