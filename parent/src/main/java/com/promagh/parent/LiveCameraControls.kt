@@ -40,7 +40,7 @@ class LiveCameraControls(
             setPadding(dp(5), dp(5), dp(5), dp(5))
             setBackgroundColor(Color.BLACK)
         }
-        addIcon(Kind.CLOSE, "Tutup") { onClose() }
+        addIcon(Kind.CLOSE, "Keluar dari sesi") { onClose() }
         val zoomGroup = LinearLayout(activity).apply { gravity = Gravity.CENTER }
         val zoomIcon = iconView(Kind.ZOOM).apply {
             contentDescription = "Zoom"
