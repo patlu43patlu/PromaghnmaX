@@ -156,7 +156,11 @@ class AgoraLiveCameraService : Service() {
                 ).apply {
                     degradationPrefer =
                         VideoEncoderConfiguration.DEGRADATION_PREFERENCE.MAINTAIN_AUTO
-                    advanceOptions = VideoEncoderConfiguration.AdvanceOptions()
+                    advanceOptions = VideoEncoderConfiguration.AdvanceOptions(
+                        VideoEncoderConfiguration.ENCODING_PREFERENCE.PREFER_AUTO,
+                        VideoEncoderConfiguration.COMPRESSION_PREFERENCE.PREFER_COMPRESSION_AUTO,
+                        false
+                    )
                 }
                 check(rtc.setVideoEncoderConfiguration(initialVideoConfig) == 0) {
                     "Agora tidak dapat menerapkan konfigurasi encoder awal."
@@ -434,7 +438,11 @@ class AgoraLiveCameraService : Service() {
         )
         // Let Agora select its degradation strategy and compression preference for current conditions.
         config.degradationPrefer = VideoEncoderConfiguration.DEGRADATION_PREFERENCE.MAINTAIN_AUTO
-        config.advanceOptions = VideoEncoderConfiguration.AdvanceOptions()
+        config.advanceOptions = VideoEncoderConfiguration.AdvanceOptions(
+            VideoEncoderConfiguration.ENCODING_PREFERENCE.PREFER_AUTO,
+            VideoEncoderConfiguration.COMPRESSION_PREFERENCE.PREFER_COMPRESSION_AUTO,
+            false
+        )
         val result = engine?.setVideoEncoderConfiguration(config) ?: -1
         if (result != 0) startForegroundCompat("Agora gagal mengubah resolusi (kode $result).")
     }
