@@ -4,6 +4,7 @@ import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
 import android.view.Gravity
+import android.widget.FrameLayout
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -42,21 +43,32 @@ class LiveCameraControls(
             setBackgroundColor(Color.BLACK)
         }
         addIcon(Kind.CLOSE, "Keluar dari sesi") { onClose() }
-        val zoomGroup = LinearLayout(activity).apply { gravity = Gravity.CENTER }
-        val zoomIcon = iconView(Kind.ZOOM).apply {
+        val zoomGroup = FrameLayout(activity).apply {
             contentDescription = "Zoom"
             setOnClickListener { showZoom(this) }
         }
-        zoomGroup.addView(zoomIcon, lp(dp(38), dp(48)))
+        val zoomIcon = ImageView(activity).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+            setImageResource(iconRes(Kind.ZOOM))
+        }
+        zoomGroup.addView(zoomIcon, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER))
         zoomValue = TextView(activity).apply {
-            text = "1.0×"
-            textSize = 13f
+            textSize = 9f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setOnClickListener { showZoom(zoomIcon) }
+            includeFontPadding = false
+            text = "+"
+            translationX = -dp(3)
+            translationY = -dp(3)
+            isClickable = false
+            isFocusable = false
         }
-        zoomGroup.addView(zoomValue, lp(-2, dp(48)))
+        zoomGroup.addView(
+            zoomValue,
+            FrameLayout.LayoutParams(dp(24), dp(18), Gravity.CENTER)
+        )
         bar.addView(zoomGroup, lp(0, dp(48), 1f))
         addIcon(Kind.SWITCH, "Ganti kamera") {
             frontCamera = !frontCamera
@@ -80,7 +92,7 @@ class LiveCameraControls(
 
     fun setZoom(value: String) {
         zoom = value
-        if (::zoomValue.isInitialized) zoomValue.text = "${value}×"
+        if (::zoomValue.isInitialized) zoomValue.text = if (value == "1.0") "+" else "${value}x"
     }
 
     fun setAudioEnabled(value: Boolean) {
