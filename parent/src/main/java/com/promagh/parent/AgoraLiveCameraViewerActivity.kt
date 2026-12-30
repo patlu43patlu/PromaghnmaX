@@ -86,6 +86,13 @@ class AgoraLiveCameraViewerActivity : Activity() {
             setOnClickListener { endSessionByUser() }
         })
         root.addView(header)
+        status = TextView(this).apply {
+            text = "Menyiapkan koneksi Agora…"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        root.addView(status)
         audioStatus = TextView(this).apply {
             text = "Audio: mati"
             textSize = 12f
@@ -162,13 +169,6 @@ class AgoraLiveCameraViewerActivity : Activity() {
         })
         controlButtons = listOf(switchButton, flashButton, audioButton, zoomOutButton, zoomInButton, resolutionButton)
         root.addView(controls)
-        status = TextView(this).apply {
-            text = "Menyiapkan koneksi Agora…"
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            setPadding(dp(16), dp(12), dp(16), dp(16))
-        }
-        root.addView(status)
         setContentView(root)
 
         val code = pairingCode
