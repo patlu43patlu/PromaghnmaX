@@ -249,7 +249,9 @@ class AgoraLiveCameraViewerActivity : Activity() {
 
     private fun attachRemoteVideo(uid: Int) {
         remoteSurface?.let { videoContainer.removeView(it) }
-        val surface = SurfaceView(this)
+        val surface = SurfaceView(this).apply {
+            setOnClickListener { if (isFullscreen) setFullscreen(false) }
+        }
         remoteSurface = surface
         videoContainer.addView(surface, 0, FrameLayout.LayoutParams(-1, -1))
         engine?.setupRemoteVideo(VideoCanvas(surface, Constants.RENDER_MODE_FIT, uid))
