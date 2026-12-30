@@ -13,7 +13,7 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * Local setup for the experimental Agora Live Camera Agora endpoint.
+ * Local setup for the separate Agora Live Camera endpoint.
  * Paste a role-specific token generated outside the application.
  */
 class AgoraLiveCameraConfigActivity : Activity() {
