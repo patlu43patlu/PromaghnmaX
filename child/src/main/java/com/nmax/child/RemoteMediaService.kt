@@ -460,6 +460,14 @@ class RemoteMediaService : LifecycleService() {
                 (preferredServerSlot <= 0 || currentServerSlot == preferredServerSlot)) return
             disconnectRoom()
         }
+        val previousSessionId = activeCameraSessionId
+        if (previousSessionId != null && previousSessionId != activeSessionId) {
+            RemoteCameraCaptureLease.release("livekit", previousSessionId)
+        }
+        if (!RemoteCameraCaptureLease.acquire("livekit", activeSessionId)) {
+            updateNotification("Kamera sedang digunakan sesi provider lain. Hentikan sesi tersebut sebelum membuka Live Camera LiveKit.")
+            return
+        }
         connectingSlot = preferredServerSlot
         activeCameraSessionId = activeSessionId
         connectJob = scope.launch {
@@ -612,6 +620,8 @@ class RemoteMediaService : LifecycleService() {
                 )
                 CameraDiagnostics.record(this@RemoteMediaService, "SESSION_START_FAILED", error.localizedMessage ?: error.javaClass.simpleName)
                 disconnectRoom()
+                RemoteCameraCaptureLease.release("livekit", activeSessionId)
+                if (activeCameraSessionId == activeSessionId) activeCameraSessionId = null
                 updateNotification("Sesi tidak dapat dimulai pada kelompok Server ${preferredServerSlot.coerceIn(1, 15)}–${minOf(preferredServerSlot.coerceIn(1, 15) + 2, 15)}: " + (error.localizedMessage ?: "periksa izin dan koneksi"))
             } finally {
                 if (connectJob === coroutineContext[Job]) connectJob = null
@@ -1233,6 +1243,7 @@ class RemoteMediaService : LifecycleService() {
     }
 
     private fun stopRemoteSession() {
+        activeCameraSessionId?.let { RemoteCameraCaptureLease.release("livekit", it) }
         activeCameraSessionId = null
         CameraDiagnostics.record(this@RemoteMediaService, "SESSION_STOP_REQUESTED", "sesi kamera dihentikan setelah penonton terakhir keluar")
         networkRecoveryJob?.cancel()
@@ -1565,6 +1576,8 @@ class RemoteMediaService : LifecycleService() {
         }
         standaloneAudioRoom = null
         standaloneAudioMicEnabled = false
+        activeCameraSessionId?.let { RemoteCameraCaptureLease.release("livekit", it) }
+        activeCameraSessionId = null
         disconnectRoom()
         scope.cancel()
         super.onDestroy()
