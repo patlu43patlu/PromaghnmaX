@@ -29,6 +29,9 @@ class AgoraLiveCameraViewerActivity : Activity() {
     private var sessionId: String? = null
     private var requestedChild = false
     private var ownsInstance = false
+    private var flashEnabled = false
+    private var zoomIndex = 0
+    private var controlButtons: List<TextView> = emptyList()
     private lateinit var status: TextView
     private lateinit var videoContainer: FrameLayout
     private var remoteSurface: SurfaceView? = null
@@ -74,6 +77,44 @@ class AgoraLiveCameraViewerActivity : Activity() {
         root.addView(header)
         videoContainer = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         root.addView(videoContainer, LinearLayout.LayoutParams(-1, 0, 1f))
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(8), dp(8), dp(4))
+        }
+        fun control(label: String, action: () -> Unit): TextView =
+            TextView(this).apply {
+                text = label
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                isEnabled = false
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(Color.rgb(42, 48, 58))
+                    cornerRadius = dp(10).toFloat()
+                }
+                setOnClickListener { action() }
+                controls.addView(this, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                    marginStart = dp(3)
+                    marginEnd = dp(3)
+                })
+            }
+        val switchButton = control("Ganti",) { sendCameraCommand(codeOrEmpty(), "switch_camera") }
+        val flashButton = control("Flash") {
+            flashEnabled = !flashEnabled
+            sendCameraCommand(codeOrEmpty(), if (flashEnabled) "flash_on" else "flash_off")
+        }
+        val zoomOutButton = control("−") {
+            zoomIndex = (zoomIndex - 1).coerceAtLeast(0)
+            sendCameraCommand(codeOrEmpty(), "zoom_${ZOOM_LEVELS[zoomIndex]}")
+        }
+        val zoomInButton = control("+") {
+            zoomIndex = (zoomIndex + 1).coerceAtMost(ZOOM_LEVELS.lastIndex)
+            sendCameraCommand(codeOrEmpty(), "zoom_${ZOOM_LEVELS[zoomIndex]}")
+        }
+        controlButtons = listOf(switchButton, flashButton, zoomOutButton, zoomInButton)
+        root.addView(controls)
         status = TextView(this).apply {
             text = "Menyiapkan koneksi Agora…"
             textSize = 14f
@@ -110,6 +151,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
                 override fun onUserJoined(uid: Int, elapsed: Int) {
                     runOnUiThread {
                         attachRemoteVideo(uid)
+                        controlButtons.forEach { it.isEnabled = true }
                         showStatus("Kamera nmaX sedang diterima melalui Agora.")
                     }
                 }
@@ -118,6 +160,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
                     runOnUiThread {
                         remoteSurface?.let { videoContainer.removeView(it) }
                         remoteSurface = null
+                        controlButtons.forEach { it.isEnabled = false }
                         showStatus("Kamera nmaX terputus.")
                     }
                 }
@@ -151,6 +194,8 @@ class AgoraLiveCameraViewerActivity : Activity() {
             showStatus("Tidak dapat memulai Agora Live Camera: ${error.localizedMessage ?: "periksa konfigurasi token"}")
         }
     }
+
+    private fun codeOrEmpty(): String = pairingCode.orEmpty()
 
     private fun attachRemoteVideo(uid: Int) {
         remoteSurface?.let { videoContainer.removeView(it) }
@@ -211,6 +256,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
 
     companion object {
         @Volatile private var activeInstance = false
+        private val ZOOM_LEVELS = listOf("1.0", "1.5", "2.0", "3.0")
         const val EXTRA_PAIRING_CODE = "agora_live_camera_pairing_code"
     }
 }
