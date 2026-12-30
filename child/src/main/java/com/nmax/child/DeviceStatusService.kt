@@ -217,8 +217,7 @@ class DeviceStatusService : Service() {
                     val ageMs = System.currentTimeMillis() - timestamp.toDate().time
                     if (command == "screen_on" && ageMs in 0..REMOTE_SCREEN_REQUEST_MAX_AGE_MS) {
                         // Same-update audio_on marks Agora; a later LiveKit audio toggle has a different timestamp.
-                        // Same-update audio_on marks Agora; a later LiveKit audio toggle has a different timestamp.
-                    val audioAt = snapshot.getTimestamp("remoteScreenAudioCommandAt")
+                        val audioAt = snapshot.getTimestamp("remoteScreenAudioCommandAt")
                         val isAgora = snapshot.getString("remoteScreenAudioCommand") == "audio_on" &&
                             audioAt != null && audioAt == timestamp
                         showRemoteScreenRequestNotification(timestamp.toDate().time, isAgora)
