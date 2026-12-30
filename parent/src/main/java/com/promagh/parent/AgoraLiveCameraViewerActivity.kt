@@ -38,6 +38,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
     private var requestedChild = false
     private var ownsInstance = false
     private var flashEnabled = false
+    private var audioRequested = false
     private var zoomIndex = 0
     private var controlButtons: List<TextView> = emptyList()
     private lateinit var status: TextView
@@ -106,6 +107,8 @@ class AgoraLiveCameraViewerActivity : Activity() {
             flashEnabled = !flashEnabled
             sendCameraCommand(codeOrEmpty(), if (flashEnabled) "flash_on" else "flash_off")
         }
+        lateinit var audioButton: TextView
+        audioButton = control("Audio: mati") { toggleAudioRequest(audioButton) }
         val zoomOutButton = control("−") {
             zoomIndex = (zoomIndex - 1).coerceAtLeast(0)
             sendCameraCommand(codeOrEmpty(), "zoom_${ZOOM_LEVELS[zoomIndex]}")
@@ -130,7 +133,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
             listOf("360p", "540p", "720p").forEach { menu.menu.add(it) }
             menu.setOnMenuItemClickListener { item ->
                 resolutionButton.text = "${item.title} ▾"
-                sendCameraCommand(codeOrEmpty(), "res_${item.title}")
+                sendResolutionCommand(codeOrEmpty(), item.title.toString())
                 true
             }
             menu.show()
@@ -139,7 +142,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
             topMargin = dp(12)
             marginEnd = dp(12)
         })
-        controlButtons = listOf(switchButton, flashButton, zoomOutButton, zoomInButton, resolutionButton)
+        controlButtons = listOf(switchButton, flashButton, audioButton, zoomOutButton, zoomInButton, resolutionButton)
         root.addView(controls)
         status = TextView(this).apply {
             text = "Menyiapkan koneksi Agora…"
@@ -189,6 +192,8 @@ class AgoraLiveCameraViewerActivity : Activity() {
                             remoteSurface?.let { videoContainer.removeView(it) }
                             remoteSurface = null
                             controlButtons.forEach { it.isEnabled = false }
+                            engine?.muteAllRemoteAudioStreams(true)
+                            audioRequested = false
                             showStatus("Kamera nmaX terputus.")
                         }
                     }
@@ -216,11 +221,12 @@ class AgoraLiveCameraViewerActivity : Activity() {
                 val options = ChannelMediaOptions().apply {
                     clientRoleType = Constants.CLIENT_ROLE_BROADCASTER
                     autoSubscribeVideo = true
-                    autoSubscribeAudio = false
+                    autoSubscribeAudio = true
                     publishCameraTrack = false
                     publishMicrophoneTrack = false
                     publishScreenCaptureVideo = false
                 }
+                rtc.muteAllRemoteAudioStreams(true)
                 val result = rtc.joinChannel(session.token, session.channel, session.uid, options)
                 check(result == 0) { "Agora gagal bergabung ke channel (kode $result)." }
             } catch (error: Throwable) {
@@ -240,6 +246,49 @@ class AgoraLiveCameraViewerActivity : Activity() {
         engine?.setupRemoteVideo(VideoCanvas(surface, Constants.RENDER_MODE_FIT, uid))
     }
 
+    private fun toggleAudioRequest(button: TextView) {
+        val code = codeOrEmpty()
+        val id = sessionId ?: return
+        val enable = !audioRequested
+        button.isEnabled = false
+        if (!enable) engine?.muteAllRemoteAudioStreams(true)
+        FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
+            .update(
+                mapOf(
+                    "remoteAudioCommand" to if (enable) "audio_on" else "audio_off",
+                    "remoteAudioCommandAt" to FieldValue.serverTimestamp()
+                )
+            )
+            .addOnSuccessListener {
+                audioRequested = enable
+                engine?.muteAllRemoteAudioStreams(!enable)
+                button.text = if (enable) "Audio: diminta" else "Audio: mati"
+                button.isEnabled = true
+                showStatus(
+                    if (enable) "Permintaan audio dikirim. nmaX mungkin perlu interaksi pada perangkatnya untuk mengaktifkan mikrofon."
+                    else "Mikrofon nmaX diminta untuk dimatikan."
+                )
+            }
+            .addOnFailureListener {
+                button.isEnabled = true
+                button.text = if (audioRequested) "Audio: diminta" else "Audio: mati"
+                showStatus("Perintah audio gagal dikirim: ${it.localizedMessage ?: "coba lagi"}")
+            }
+    }
+
+    private fun sendResolutionCommand(code: String, resolution: String) {
+        FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
+            .update(
+                mapOf(
+                    "remoteCameraResolutionCommand" to resolution,
+                    "remoteCameraResolutionCommandAt" to FieldValue.serverTimestamp()
+                )
+            )
+            .addOnFailureListener {
+                showStatus("Perintah resolusi gagal dikirim: ${it.localizedMessage ?: "coba lagi"}")
+            }
+    }
+
     private fun sendCameraCommand(code: String, command: String) {
         val id = sessionId ?: return
         FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
@@ -247,7 +296,9 @@ class AgoraLiveCameraViewerActivity : Activity() {
                 mapOf(
                     "remoteCameraCommand" to command,
                     "remoteCameraCommandAt" to FieldValue.serverTimestamp(),
-                    "remoteCameraSessionId" to id
+                    "remoteCameraSessionId" to id,
+                    "remoteAudioCommand" to if (command == "stop") "audio_off" else null,
+                    "remoteAudioCommandAt" to if (command == "stop") FieldValue.serverTimestamp() else null
                 )
             )
             .addOnFailureListener {
@@ -280,6 +331,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
             return
         }
         engine?.let { rtc ->
+            try { rtc.muteAllRemoteAudioStreams(true) } catch (_: Exception) {}
             try { rtc.leaveChannel() } catch (_: Exception) {}
         }
         engine = null
