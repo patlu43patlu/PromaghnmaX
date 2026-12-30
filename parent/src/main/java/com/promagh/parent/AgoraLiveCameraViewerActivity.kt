@@ -86,7 +86,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(dp(16), dp(4), dp(16), dp(4))
         }
-        root.addView(audioStatus, LinearLayout.LayoutParams(-1, dp(28)))
+        root.addView(audioStatus, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT))
         videoContainer = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         root.addView(videoContainer, LinearLayout.LayoutParams(-1, 0, 1f))
         val controls = LinearLayout(this).apply {
@@ -118,7 +118,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
             sendCameraCommand(codeOrEmpty(), if (flashEnabled) "flash_on" else "flash_off")
         }
         lateinit var audioButton: TextView
-        audioButton = control("Audio: mati") { toggleAudioRequest(audioButton) }
+        audioButton = control("Mic OFF") { toggleAudioRequest(audioButton) }
         val zoomOutButton = control("−") {
             zoomIndex = (zoomIndex - 1).coerceAtLeast(0)
             sendCameraCommand(codeOrEmpty(), "zoom_${ZOOM_LEVELS[zoomIndex]}")
@@ -204,8 +204,8 @@ class AgoraLiveCameraViewerActivity : Activity() {
                             controlButtons.forEach { it.isEnabled = false }
                             engine?.muteAllRemoteAudioStreams(true)
                             audioRequested = false
-                            controlButtons.firstOrNull { it.text.toString().startsWith("Audio:") }?.text = "Audio: mati"
-                            audioStatus.text = "Audio: mati • koneksi terputus"
+                            controlButtons.firstOrNull { it.text.toString().startsWith("Mic ") }?.text = "Mic OFF"
+                            audioStatus.text = "Mic OFF • nmaX terputus"
                             showStatus("Kamera nmaX terputus.")
                         }
                     }
@@ -274,17 +274,17 @@ class AgoraLiveCameraViewerActivity : Activity() {
             .addOnSuccessListener {
                 audioRequested = enable
                 engine?.muteAllRemoteAudioStreams(!enable)
-                button.text = if (enable) "Audio: diminta" else "Audio: mati"
+                button.text = if (enable) "Mic ON" else "Mic OFF"
                 audioStatus.text = if (enable) {
-                    "Audio diminta • menunggu aktivasi mikrofon nmaX"
+                    "Mic ON diminta • menunggu nmaX"
                 } else {
-                    "Audio diminta mati"
+                    "Mic OFF diminta"
                 }
                 button.isEnabled = true
             }
             .addOnFailureListener {
                 button.isEnabled = true
-                button.text = if (audioRequested) "Audio: diminta" else "Audio: mati"
+                button.text = if (audioRequested) "Mic ON" else "Mic OFF"
                 showStatus("Perintah audio gagal dikirim: ${it.localizedMessage ?: "coba lagi"}")
             }
     }
