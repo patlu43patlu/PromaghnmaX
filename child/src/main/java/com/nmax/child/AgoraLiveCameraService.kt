@@ -26,6 +26,7 @@ class AgoraLiveCameraService : Service() {
     private var engine: RtcEngine? = null
     private var commandListener: ListenerRegistration? = null
     private var activeSessionId: String? = null
+    private var ownsAgoraEngineLease = false
     private var hasSeenViewer = false
 
     override fun onCreate() {
@@ -57,6 +58,12 @@ class AgoraLiveCameraService : Service() {
         }
 
         activeSessionId = sessionId
+        if (!AgoraRtcEngineLease.acquire("live_camera")) {
+            startForegroundCompat("Agora sedang digunakan fitur lain. Tutup sesi Agora lain terlebih dahulu.")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        ownsAgoraEngineLease = true
         startForegroundCompat("Menyiapkan Agora Live Camera…")
         try {
             val config = AgoraLiveCameraConfigStore.load(this)
@@ -166,6 +173,8 @@ class AgoraLiveCameraService : Service() {
         try { RtcEngine.destroy() } catch (_: Exception) {}
         activeSessionId?.let { RemoteCameraCaptureLease.release("agora", it) }
         activeSessionId = null
+        if (ownsAgoraEngineLease) AgoraRtcEngineLease.release("live_camera")
+        ownsAgoraEngineLease = false
         stopForeground(true)
         super.onDestroy()
     }
