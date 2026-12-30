@@ -12,7 +12,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Local encrypted credentials for the experimental Agora Live Camera Agora path.
+ * Local encrypted credentials for the separate Agora Live Camera path.
  * App Certificate is deliberately not part of this client-side configuration.
  */
 internal object AgoraLiveCameraConfigStore {
