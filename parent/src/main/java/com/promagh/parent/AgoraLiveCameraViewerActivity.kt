@@ -194,6 +194,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
                             controlButtons.forEach { it.isEnabled = false }
                             engine?.muteAllRemoteAudioStreams(true)
                             audioRequested = false
+                            controlButtons.firstOrNull { it.text.toString().startsWith("Audio:") }?.text = "Audio: mati"
                             showStatus("Kamera nmaX terputus.")
                         }
                     }
