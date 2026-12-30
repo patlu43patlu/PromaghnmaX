@@ -85,7 +85,8 @@ class AgoraScreenMirrorViewerActivity : Activity() {
         activityScope.launch {
             try {
                 // Promagh selects the slot. nmaX will later be required to follow this exact slot.
-                val session = AgoraScreenMirrorServerClient.requestToken(code, "parent")
+                val preferredSlot = intent.getIntExtra(EXTRA_SERVER_SLOT, 0).coerceIn(0, 15)
+                val session = AgoraScreenMirrorServerClient.requestToken(code, "parent", preferredSlot)
                 startReceiver(session.appId, session.channel, session.uid, session.token, code)
             } catch (error: Throwable) {
                 showStatus("Token Cermin Agora gagal: ${error.localizedMessage ?: "periksa server"}")
@@ -204,5 +205,6 @@ class AgoraScreenMirrorViewerActivity : Activity() {
     companion object {
         @Volatile private var activeInstance = false
         const val EXTRA_PAIRING_CODE = "agora_screen_pairing_code"
+        const val EXTRA_SERVER_SLOT = "agora_screen_server_slot"
     }
 }
