@@ -248,7 +248,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
 
     private fun toggleAudioRequest(button: TextView) {
         val code = codeOrEmpty()
-        val id = sessionId ?: return
+        if (sessionId == null) return
         val enable = !audioRequested
         button.isEnabled = false
         if (!enable) engine?.muteAllRemoteAudioStreams(true)
@@ -291,16 +291,17 @@ class AgoraLiveCameraViewerActivity : Activity() {
 
     private fun sendCameraCommand(code: String, command: String) {
         val id = sessionId ?: return
+        val updates = mutableMapOf<String, Any>(
+            "remoteCameraCommand" to command,
+            "remoteCameraCommandAt" to FieldValue.serverTimestamp(),
+            "remoteCameraSessionId" to id
+        )
+        if (command == "stop") {
+            updates["remoteAudioCommand"] = "audio_off"
+            updates["remoteAudioCommandAt"] = FieldValue.serverTimestamp()
+        }
         FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
-            .update(
-                mapOf(
-                    "remoteCameraCommand" to command,
-                    "remoteCameraCommandAt" to FieldValue.serverTimestamp(),
-                    "remoteCameraSessionId" to id,
-                    "remoteAudioCommand" to if (command == "stop") "audio_off" else null,
-                    "remoteAudioCommandAt" to if (command == "stop") FieldValue.serverTimestamp() else null
-                )
-            )
+            .update(updates)
             .addOnFailureListener {
                 showStatus("Perintah Agora ke nmaX gagal dikirim: ${it.localizedMessage ?: "coba lagi"}")
             }
