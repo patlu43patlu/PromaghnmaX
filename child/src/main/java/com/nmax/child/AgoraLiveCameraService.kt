@@ -144,6 +144,20 @@ class AgoraLiveCameraService : Service() {
                 }
                 val rtc = RtcEngine.create(rtcConfig)
                 engine = rtc
+                // Apply the default 540p encoder profile before enabling video,
+                // so the first frames do not use Agora's implicit encoder defaults.
+                val initialVideoConfig = VideoEncoderConfiguration(
+                    VideoEncoderConfiguration.VD_960x540,
+                    VideoEncoderConfiguration.FRAME_RATE.FRAME_RATE_FPS_15,
+                    VideoEncoderConfiguration.STANDARD_BITRATE,
+                    VideoEncoderConfiguration.ORIENTATION_MODE.ORIENTATION_MODE_ADAPTIVE
+                ).apply {
+                    degradationPrefer =
+                        VideoEncoderConfiguration.DEGRADATION_PREFERENCE.MAINTAIN_BALANCED
+                }
+                check(rtc.setVideoEncoderConfiguration(initialVideoConfig) == 0) {
+                    "Agora tidak dapat menerapkan konfigurasi encoder awal."
+                }
                 check(rtc.enableVideo() == 0) { "Agora tidak dapat mengaktifkan video kamera." }
                 check(rtc.enableLocalAudio(false) == 0) { "Mikrofon nmaX tidak dapat dinonaktifkan saat awal sesi." }
                 val options = ChannelMediaOptions().apply {
@@ -369,8 +383,8 @@ class AgoraLiveCameraService : Service() {
             VideoEncoderConfiguration.STANDARD_BITRATE,
             VideoEncoderConfiguration.ORIENTATION_MODE.ORIENTATION_MODE_ADAPTIVE
         )
-        // Prioritise smooth motion over sharpness on weak networks.
-        config.degradationPrefer = VideoEncoderConfiguration.DEGRADATION_PREFERENCE.MAINTAIN_FRAMERATE
+        // Balance image detail and motion smoothness when bandwidth is constrained.
+        config.degradationPrefer = VideoEncoderConfiguration.DEGRADATION_PREFERENCE.MAINTAIN_BALANCED
         val result = engine?.setVideoEncoderConfiguration(config) ?: -1
         if (result != 0) startForegroundCompat("Agora gagal mengubah resolusi (kode $result).")
     }
