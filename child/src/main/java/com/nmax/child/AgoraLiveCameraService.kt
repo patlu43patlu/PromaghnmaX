@@ -170,11 +170,13 @@ class AgoraLiveCameraService : Service() {
             try { rtc.leaveChannel() } catch (_: Exception) {}
         }
         engine = null
-        try { RtcEngine.destroy() } catch (_: Exception) {}
+        if (ownsAgoraEngineLease) {
+            try { RtcEngine.destroy() } catch (_: Exception) {}
+            AgoraRtcEngineLease.release("live_camera")
+        }
+        ownsAgoraEngineLease = false
         activeSessionId?.let { RemoteCameraCaptureLease.release("agora", it) }
         activeSessionId = null
-        if (ownsAgoraEngineLease) AgoraRtcEngineLease.release("live_camera")
-        ownsAgoraEngineLease = false
         stopForeground(true)
         super.onDestroy()
     }
