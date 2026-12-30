@@ -28,7 +28,7 @@ class AgoraLiveCameraConfigActivity : Activity() {
             setBackgroundColor(Color.rgb(245, 247, 251))
         }
         root.addView(TextView(this).apply {
-            text = "Konfigurasi Agora Live Camera Agora"
+            text = "Konfigurasi Agora Live Camera"
             textSize = 22f
             setTextColor(Color.rgb(25, 35, 52))
             setTypeface(null, android.graphics.Typeface.BOLD)
