@@ -278,7 +278,15 @@ class AgoraLiveCameraService : Service() {
                 return
             }
             val published = rtc.updateChannelMediaOptions(
-                ChannelMediaOptions().apply { publishMicrophoneTrack = true }
+                ChannelMediaOptions().apply {
+                        clientRoleType = Constants.CLIENT_ROLE_BROADCASTER
+                        publishCameraTrack = true
+                        publishMicrophoneTrack = true
+                        publishScreenCaptureVideo = false
+                        autoSubscribeAudio = false
+                        autoSubscribeVideo = false
+                        enableAudioRecordingOrPlayout = true
+                    }
             )
             if (published != 0) {
                 rtc.enableLocalAudio(false)
@@ -290,7 +298,15 @@ class AgoraLiveCameraService : Service() {
             startForegroundCompat("Mikrofon nmaX aktif dan audio dikirim ke Promagh.")
         } catch (error: SecurityException) {
             try {
-                rtc.updateChannelMediaOptions(ChannelMediaOptions().apply { publishMicrophoneTrack = false })
+                rtc.updateChannelMediaOptions(ChannelMediaOptions().apply {
+                        clientRoleType = Constants.CLIENT_ROLE_BROADCASTER
+                        publishCameraTrack = true
+                        publishMicrophoneTrack = false
+                        publishScreenCaptureVideo = false
+                        autoSubscribeAudio = false
+                        autoSubscribeVideo = false
+                        enableAudioRecordingOrPlayout = true
+                    })
                 rtc.enableLocalAudio(false)
             } catch (_: Exception) {}
             audioEnabled = false
@@ -298,7 +314,15 @@ class AgoraLiveCameraService : Service() {
             startForegroundCompat("Android menolak akses mikrofon. Ketuk notifikasi untuk mengaktifkan ulang audio.")
         } catch (error: Exception) {
             try {
-                rtc.updateChannelMediaOptions(ChannelMediaOptions().apply { publishMicrophoneTrack = false })
+                rtc.updateChannelMediaOptions(ChannelMediaOptions().apply {
+                        clientRoleType = Constants.CLIENT_ROLE_BROADCASTER
+                        publishCameraTrack = true
+                        publishMicrophoneTrack = false
+                        publishScreenCaptureVideo = false
+                        autoSubscribeAudio = false
+                        autoSubscribeVideo = false
+                        enableAudioRecordingOrPlayout = true
+                    })
                 rtc.enableLocalAudio(false)
             } catch (_: Exception) {}
             audioEnabled = false
@@ -312,7 +336,15 @@ class AgoraLiveCameraService : Service() {
         if (rtc != null) {
             try {
                 rtc.updateChannelMediaOptions(
-                    ChannelMediaOptions().apply { publishMicrophoneTrack = false }
+                    ChannelMediaOptions().apply {
+                        clientRoleType = Constants.CLIENT_ROLE_BROADCASTER
+                        publishCameraTrack = true
+                        publishMicrophoneTrack = false
+                        publishScreenCaptureVideo = false
+                        autoSubscribeAudio = false
+                        autoSubscribeVideo = false
+                        enableAudioRecordingOrPlayout = true
+                    }
                 )
                 rtc.enableLocalAudio(false)
             } catch (error: Exception) {
