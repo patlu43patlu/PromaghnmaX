@@ -170,6 +170,10 @@ import java.util.concurrent.atomic.AtomicLong
 
 internal fun MainActivity.openRemoteViewer(feature: String = "camera") {
     if (feature != "camera" && feature != "screen" && feature != "agora_screen") return
+    if (!AgoraRtcEngineLease.isAvailable()) {
+        toast("Tutup sesi Agora yang sedang aktif terlebih dahulu.")
+        return
+    }
     val code = selectedChildCode
     if (code.isNullOrBlank()) {
         toast("Belum ada perangkat Child yang terhubung.")
