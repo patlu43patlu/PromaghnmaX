@@ -584,20 +584,7 @@ internal class ParentServerManager(
             13f, iosSecondaryLabel
         ).apply { setPadding(dp(2), 0, dp(2), dp(10)) })
         header.addView(iosFilledButton("Buka Cermin Agora") {
-            val host = context as? MainActivity
-            if (host == null) {
-                toast("Halaman Cermin Agora hanya dapat dibuka dari Promagh.")
-            } else {
-                val code = host.selectedChildCode
-                if (code.isNullOrBlank()) {
-                    toast("Pilih perangkat nmaX yang terhubung terlebih dahulu.")
-                } else if (host.remotePageOpen || host.remoteMediaPageOpen) {
-                    toast("Tutup sesi remote yang sedang aktif terlebih dahulu.")
-                } else {
-                    context.startActivity(Intent(context, AgoraScreenMirrorViewerActivity::class.java)
-                        .putExtra(AgoraScreenMirrorViewerActivity.EXTRA_PAIRING_CODE, code))
-                }
-            }
+            launchScreenMirror(0)
         }, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(12) })
         root.addView(header, matchWrap())
 
@@ -658,6 +645,27 @@ internal class ParentServerManager(
         screenMirrorRefreshRunnable.run()
     }
 
+    private fun launchScreenMirror(slot: Int) {
+        val host = context as? MainActivity
+        if (host == null) {
+            toast("Halaman Cermin Agora hanya dapat dibuka dari Promagh.")
+            return
+        }
+        val code = host.selectedChildCode
+        if (code.isNullOrBlank()) {
+            toast("Pilih perangkat nmaX yang terhubung terlebih dahulu.")
+            return
+        }
+        if (host.remotePageOpen || host.remoteMediaPageOpen) {
+            toast("Tutup sesi remote yang sedang aktif terlebih dahulu.")
+            return
+        }
+        context.startActivity(Intent(context, AgoraScreenMirrorViewerActivity::class.java).apply {
+            putExtra(AgoraScreenMirrorViewerActivity.EXTRA_PAIRING_CODE, code)
+            putExtra(AgoraScreenMirrorViewerActivity.EXTRA_SERVER_SLOT, slot)
+        })
+    }
+
     private fun showScreenMirrorConfigDialog(slot: Int) {
         val slotLabel = slot.toString().padStart(2, '0')
         lateinit var dialog: AlertDialog
@@ -679,6 +687,10 @@ internal class ParentServerManager(
         val certificate = field("Agora App Certificate", true)
         form.addView(appId, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(9) })
         form.addView(certificate, LinearLayout.LayoutParams(-1, dp(50)))
+        form.addView(iosFilledButton("Mulai dengan slot $slotLabel") {
+            dialog.dismiss()
+            launchScreenMirror(slot)
+        }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(10) })
         val save = iosFilledButton("Simpan konfigurasi") {
             val id = appId.text.toString().trim()
             val cert = certificate.text.toString().trim()
