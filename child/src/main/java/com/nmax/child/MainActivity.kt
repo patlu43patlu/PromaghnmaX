@@ -194,6 +194,7 @@ class MainActivity : Activity() {
 
         // Stop child-side background services before clearing the local pairing state.
         stopService(Intent(this, RemoteMediaService::class.java))
+        stopService(Intent(this, AgoraLiveCameraService::class.java))
         stopService(Intent(this, ScreenMirrorService::class.java))
         stopService(Intent(this, DeviceStatusService::class.java))
 
