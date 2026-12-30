@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
 import android.view.SurfaceView
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -55,6 +56,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
         }
         activeInstance = true
         ownsInstance = true
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         pairingCode = intent.getStringExtra(EXTRA_PAIRING_CODE)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -351,6 +353,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
         engine = null
         connectionScope.cancel()
         try { RtcEngine.destroy() } catch (_: Exception) {}
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         AgoraRtcEngineLease.release("live_camera")
         activeInstance = false
         super.onDestroy()
