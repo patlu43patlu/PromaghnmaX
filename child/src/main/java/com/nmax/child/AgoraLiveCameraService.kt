@@ -20,6 +20,8 @@ import io.agora.rtc2.IRtcEngineEventHandler
 import io.agora.rtc2.RtcEngine
 import io.agora.rtc2.RtcEngineConfig
 import io.agora.rtc2.video.VideoEncoderConfiguration
+import io.agora.rtc2.video.VideoDenoiserOptions
+import io.agora.rtc2.video.LowLightEnhanceOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -153,12 +155,14 @@ class AgoraLiveCameraService : Service() {
                     VideoEncoderConfiguration.ORIENTATION_MODE.ORIENTATION_MODE_ADAPTIVE
                 ).apply {
                     degradationPrefer =
-                        VideoEncoderConfiguration.DEGRADATION_PREFERENCE.MAINTAIN_BALANCED
+                        VideoEncoderConfiguration.DEGRADATION_PREFERENCE.MAINTAIN_AUTO
+                    advanceOptions = VideoEncoderConfiguration.AdvanceOptions()
                 }
                 check(rtc.setVideoEncoderConfiguration(initialVideoConfig) == 0) {
                     "Agora tidak dapat menerapkan konfigurasi encoder awal."
                 }
                 check(rtc.enableVideo() == 0) { "Agora tidak dapat mengaktifkan video kamera." }
+                configureVideoEnhancements(rtc)
                 check(rtc.enableLocalAudio(false) == 0) { "Mikrofon nmaX tidak dapat dinonaktifkan saat awal sesi." }
                 val options = ChannelMediaOptions().apply {
                     clientRoleType = Constants.CLIENT_ROLE_BROADCASTER
@@ -370,6 +374,51 @@ class AgoraLiveCameraService : Service() {
         startForegroundCompat("Mikrofon nmaX mati.")
     }
 
+    private fun configureVideoEnhancements(rtc: RtcEngine) {
+        // Apply denoising first: Agora requires high-quality AUTO denoising
+        // before high-quality AUTO low-light enhancement.
+        val denoiserResult = try {
+            rtc.setVideoDenoiserOptions(
+                true,
+                VideoDenoiserOptions(
+                    VideoDenoiserOptions.VIDEO_DENOISER_AUTO,
+                    VideoDenoiserOptions.VIDEO_DENOISER_LEVEL_HIGH_QUALITY
+                )
+            )
+        } catch (error: LinkageError) {
+            Log.w(TAG, "Agora video denoiser extension is unavailable; continuing without it.", error)
+            -1
+        } catch (error: Exception) {
+            Log.w(TAG, "Unable to enable Agora video denoiser; continuing without it.", error)
+            -1
+        }
+
+        if (denoiserResult != 0) {
+            Log.w(TAG, "Agora video denoiser was not enabled (code $denoiserResult). Low-light enhancement skipped.")
+            return
+        }
+
+        val lowLightResult = try {
+            rtc.setLowlightEnhanceOptions(
+                true,
+                LowLightEnhanceOptions(
+                    LowLightEnhanceOptions.LOW_LIGHT_ENHANCE_AUTO,
+                    LowLightEnhanceOptions.LOW_LIGHT_ENHANCE_LEVEL_HIGH_QUALITY
+                )
+            )
+        } catch (error: LinkageError) {
+            Log.w(TAG, "Agora low-light extension is unavailable; continuing without it.", error)
+            -1
+        } catch (error: Exception) {
+            Log.w(TAG, "Unable to enable Agora low-light enhancement; continuing without it.", error)
+            -1
+        }
+
+        if (lowLightResult != 0) {
+            Log.w(TAG, "Agora low-light enhancement was not enabled (code $lowLightResult).")
+        }
+    }
+
     private fun applyResolution(resolution: String) {
         val dimensions = when (resolution) {
             "360p" -> VideoEncoderConfiguration.VD_640x360
@@ -383,8 +432,9 @@ class AgoraLiveCameraService : Service() {
             VideoEncoderConfiguration.STANDARD_BITRATE,
             VideoEncoderConfiguration.ORIENTATION_MODE.ORIENTATION_MODE_ADAPTIVE
         )
-        // Balance image detail and motion smoothness when bandwidth is constrained.
-        config.degradationPrefer = VideoEncoderConfiguration.DEGRADATION_PREFERENCE.MAINTAIN_BALANCED
+        // Let Agora select its degradation strategy and compression preference for current conditions.
+        config.degradationPrefer = VideoEncoderConfiguration.DEGRADATION_PREFERENCE.MAINTAIN_AUTO
+        config.advanceOptions = VideoEncoderConfiguration.AdvanceOptions()
         val result = engine?.setVideoEncoderConfiguration(config) ?: -1
         if (result != 0) startForegroundCompat("Agora gagal mengubah resolusi (kode $result).")
     }
