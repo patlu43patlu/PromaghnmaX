@@ -258,15 +258,24 @@ class DeviceStatusService : Service() {
                     hasInitialRemoteCameraSnapshot = true
                     lastRemoteCameraCommandAt = commandAt
                     val ageMs = System.currentTimeMillis() - timestamp.toDate().time
-                    if (command == "start" && ageMs in 0..REMOTE_CAMERA_REQUEST_MAX_AGE_MS) {
-                        showRemoteCameraActivation(snapshot.getLong("remoteCameraServerSlot")?.toInt() ?: 0)
+                    val sessionId = snapshot.getString("remoteCameraSessionId").orEmpty()
+                    if (command == "start" && RemoteCameraSessionId.isLiveKit(sessionId) &&
+                        ageMs in 0..REMOTE_CAMERA_REQUEST_MAX_AGE_MS) {
+                        showRemoteCameraActivation(
+                            snapshot.getLong("remoteCameraServerSlot")?.toInt() ?: 0,
+                            sessionId
+                        )
                     }
                     return@addSnapshotListener
                 }
                 if (commandAt <= lastRemoteCameraCommandAt) return@addSnapshotListener
                 lastRemoteCameraCommandAt = commandAt
-                if (command == "start") {
-                    showRemoteCameraActivation(snapshot.getLong("remoteCameraServerSlot")?.toInt() ?: 0)
+                val sessionId = snapshot.getString("remoteCameraSessionId").orEmpty()
+                if (command == "start" && RemoteCameraSessionId.isLiveKit(sessionId)) {
+                    showRemoteCameraActivation(
+                        snapshot.getLong("remoteCameraServerSlot")?.toInt() ?: 0,
+                        sessionId
+                    )
                 }
             }
     }
@@ -1269,7 +1278,7 @@ class DeviceStatusService : Service() {
             !prefs.getBoolean("remote_standby_disabled_by_user", false)
     }
 
-    private fun showRemoteCameraActivation(serverSlot: Int) {
+    private fun showRemoteCameraActivation(serverSlot: Int, sessionId: String) {
         if (!isRemoteStandbyEnabled()) return
         if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             updateNotification("Parent meminta kamera, tetapi izin kamera Android belum diberikan.")
@@ -1278,11 +1287,12 @@ class DeviceStatusService : Service() {
 
         val activationIntent = Intent(this, CameraActivationActivity::class.java).apply {
             putExtra(CameraActivationActivity.EXTRA_SERVER_SLOT, serverSlot)
+            putExtra(CameraActivationActivity.EXTRA_SESSION_ID, sessionId)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
         }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !android.provider.Settings.canDrawOverlays(this)) {
-                showCameraActivationNotification(serverSlot)
+                showCameraActivationNotification(serverSlot, sessionId)
             } else {
                 startActivity(activationIntent)
             }
@@ -1291,9 +1301,10 @@ class DeviceStatusService : Service() {
         }
     }
 
-    private fun showCameraActivationNotification(serverSlot: Int) {
+    private fun showCameraActivationNotification(serverSlot: Int, sessionId: String) {
         val activationIntent = Intent(this, CameraActivationActivity::class.java).apply {
             putExtra(CameraActivationActivity.EXTRA_SERVER_SLOT, serverSlot)
+            putExtra(CameraActivationActivity.EXTRA_SESSION_ID, sessionId)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
         }
         val activationPending = PendingIntent.getActivity(
