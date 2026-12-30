@@ -14,7 +14,7 @@ import java.net.URL
 /** Server-managed Agora Screen Mirror credentials and role-specific RTC tokens. */
 internal object AgoraScreenMirrorServerClient {
     data class SlotStatus(val slot: Int, val status: String, val configured: Boolean, val appId: String?)
-    data class TokenSession(val appId: String, val channel: String, val uid: Int, val token: String, val serverSlot: Int)
+    data class TokenSession(val appId: String, val channel: String, val uid: Int, val token: String, val serverSlot: Int, val sessionId: String)
 
     private suspend fun post(body: JSONObject, timeoutMs: Int = 12_000): JSONObject = withContext(Dispatchers.IO) {
         val user = FirebaseAuth.getInstance().currentUser ?: throw IllegalStateException("Pengguna belum masuk.")
@@ -76,9 +76,10 @@ internal object AgoraScreenMirrorServerClient {
         val token = response.optString("participantToken")
         val uid = response.optInt("uid")
         val slot = response.optInt("serverSlot")
-        if (appId.isBlank() || channel.isBlank() || token.isBlank() || uid <= 0 || slot !in 1..15) {
+        val sessionId = response.optString("sessionId")
+        if (appId.isBlank() || channel.isBlank() || token.isBlank() || uid <= 0 || slot !in 1..15 || sessionId.isBlank()) {
             throw IllegalStateException("Respons token Cermin Agora dari Worker belum lengkap.")
         }
-        return TokenSession(appId, channel, uid, token, slot)
+        return TokenSession(appId, channel, uid, token, slot, sessionId)
     }
 }
