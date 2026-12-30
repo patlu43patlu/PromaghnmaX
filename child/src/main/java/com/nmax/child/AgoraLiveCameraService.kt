@@ -1,6 +1,5 @@
 package com.nmax.child
 
-import android.app.ActivityManager
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.NotificationChannel
@@ -55,7 +54,7 @@ class AgoraLiveCameraService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_ENABLE_AUDIO) {
-            enableAudioFromVisibleActivity()
+            enableAudio()
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_STOP) {
@@ -235,11 +234,10 @@ class AgoraLiveCameraService : Service() {
                 if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                     audioActivationPending = true
                     startForegroundCompat("Permintaan audio diterima. Ketuk notifikasi ini untuk memberi izin mikrofon.")
-                } else if (isAppInForeground()) {
-                    enableAudioFromVisibleActivity()
                 } else {
-                    audioActivationPending = true
-                    startForegroundCompat("Permintaan audio diterima. Ketuk notifikasi ini untuk mengaktifkan mikrofon nmaX.")
+                    // Match LiveKit: this service already has microphone foreground capability.
+                    // The Parent command can enable capture without a notification handoff.
+                    enableAudio()
                 }
             }
             "audio_off" -> disableAudio()
@@ -261,21 +259,10 @@ class AgoraLiveCameraService : Service() {
         applyResolution(snapshot.getString("remoteCameraResolutionCommand").orEmpty())
     }
 
-    private fun isAppInForeground(): Boolean {
-        val process = ActivityManager.RunningAppProcessInfo()
-        ActivityManager.getMyMemoryState(process)
-        return process.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
-    }
-
-    private fun enableAudioFromVisibleActivity() {
+    private fun enableAudio() {
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             audioActivationPending = true
             startForegroundCompat("Izin mikrofon belum diberikan. Ketuk notifikasi untuk memberi izin.")
-            return
-        }
-        if (!isAppInForeground()) {
-            audioActivationPending = true
-            startForegroundCompat("Untuk keamanan Android, buka notifikasi nmaX lalu aktifkan audio dari sana.")
             return
         }
         val rtc = engine ?: run {
@@ -373,8 +360,10 @@ class AgoraLiveCameraService : Service() {
         }
         val notification = notificationBuilder.build()
         if (Build.VERSION.SDK_INT >= 29) {
+            // Match RemoteMediaService's LiveKit standby service: retain microphone
+            // foreground capability for the camera session while capture stays disabled.
             val serviceTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
-                (if (audioEnabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             startForeground(NOTIFICATION_ID, notification, serviceTypes)
         } else {
             startForeground(NOTIFICATION_ID, notification)
