@@ -619,16 +619,16 @@ class RemoteMediaService : LifecycleService() {
                 }
                 throw cancelled
             } catch (error: Throwable) {
-                reportCameraConnectionStatus(
-                    code, activeSessionId, selectedServerSlot, selectedRoomName, "failed"
-                )
-                CameraDiagnostics.record(this@RemoteMediaService, "SESSION_START_FAILED", error.localizedMessage ?: error.javaClass.simpleName)
                 if (activeCameraSessionId == activeSessionId) {
+                    reportCameraConnectionStatus(
+                        code, activeSessionId, selectedServerSlot, selectedRoomName, "failed"
+                    )
+                    CameraDiagnostics.record(this@RemoteMediaService, "SESSION_START_FAILED", error.localizedMessage ?: error.javaClass.simpleName)
                     disconnectRoom()
                     RemoteCameraCaptureLease.release("livekit", activeSessionId)
                     activeCameraSessionId = null
+                    updateNotification("Sesi tidak dapat dimulai pada kelompok Server ${preferredServerSlot.coerceIn(1, 15)}–${minOf(preferredServerSlot.coerceIn(1, 15) + 2, 15)}: " + (error.localizedMessage ?: "periksa izin dan koneksi"))
                 }
-                updateNotification("Sesi tidak dapat dimulai pada kelompok Server ${preferredServerSlot.coerceIn(1, 15)}–${minOf(preferredServerSlot.coerceIn(1, 15) + 2, 15)}: " + (error.localizedMessage ?: "periksa izin dan koneksi"))
             } finally {
                 if (connectJob === coroutineContext[Job]) connectJob = null
             }
