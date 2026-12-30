@@ -100,7 +100,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
                     marginEnd = dp(3)
                 })
             }
-        val switchButton = control("Ganti",) { sendCameraCommand(codeOrEmpty(), "switch_camera") }
+        val switchButton = control("Ganti") { sendCameraCommand(codeOrEmpty(), "switch_camera") }
         val flashButton = control("Flash") {
             flashEnabled = !flashEnabled
             sendCameraCommand(codeOrEmpty(), if (flashEnabled) "flash_on" else "flash_off")
