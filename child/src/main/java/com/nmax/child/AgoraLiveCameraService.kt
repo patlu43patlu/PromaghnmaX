@@ -36,6 +36,7 @@ class AgoraLiveCameraService : Service() {
     private var activeSessionId: String? = null
     private var ownsAgoraEngineLease = false
     private var hasSeenViewer = false
+    private var lastCommandAt = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -166,6 +167,11 @@ class AgoraLiveCameraService : Service() {
                     stopSelf()
                     return@addSnapshotListener
                 }
+                // Run each command once: other writes to this document (e.g. heartbeat) re-fire the listener.
+                val at = snapshot.getTimestamp("remoteCameraCommandAt") ?: return@addSnapshotListener
+                val atNs = at.seconds * 1_000_000_000L + at.nanoseconds
+                if (atNs <= lastCommandAt) return@addSnapshotListener
+                lastCommandAt = atNs
                 when (snapshot.getString("remoteCameraCommand")) {
                     "stop" -> stopSelf()
                     "switch_camera" -> {
