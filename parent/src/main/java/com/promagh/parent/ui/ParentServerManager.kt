@@ -81,6 +81,7 @@ internal class ParentServerManager(
     private val agoraRefreshRunnable = object : Runnable {
         override fun run() {
             if (!isPageOpen() || selectedTab != "agora") return
+            val task = this
             scope.launch {
                 try {
                     val statuses = AgoraLiveCameraServerClient.getStatuses().associateBy { it.slot }
@@ -99,7 +100,7 @@ internal class ParentServerManager(
                 } catch (_: Exception) {
                     agoraStatusViews.values.forEach { pill(it, "Gagal memeriksa", iosOrange, pillOrangeBg) }
                 }
-                if (isPageOpen() && selectedTab == "agora") handler.postDelayed(this, 60_000L)
+                if (isPageOpen() && selectedTab == "agora") handler.postDelayed(task, 60_000L)
             }
         }
     }
