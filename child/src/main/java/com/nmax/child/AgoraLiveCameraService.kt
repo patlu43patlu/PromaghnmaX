@@ -43,6 +43,9 @@ class AgoraLiveCameraService : Service() {
     private var lastAudioCommandAt = 0L
     private var hasAudioCommandBaseline = false
     private var audioEnabled = false
+    private var audioActivationPending = false
+    private var lastResolutionCommandAt = 0L
+    private var hasResolutionCommandBaseline = false
 
     override fun onCreate() {
         super.onCreate()
@@ -179,6 +182,7 @@ class AgoraLiveCameraService : Service() {
                     return@addSnapshotListener
                 }
                 applyAudioCommand(snapshot)
+                applyResolutionCommand(snapshot)
                 // Run each camera command once: other writes to this document (e.g. heartbeat) re-fire the listener.
                 val at = snapshot.getTimestamp("remoteCameraCommandAt") ?: return@addSnapshotListener
                 val atNs = at.seconds * 1_000_000_000L + at.nanoseconds
@@ -197,9 +201,7 @@ class AgoraLiveCameraService : Service() {
                     }
                     else -> {
                         val command = snapshot.getString("remoteCameraCommand").orEmpty()
-                        if (command.startsWith("res_")) {
-                            applyResolution(command.removePrefix("res_"))
-                        } else if (command.startsWith("zoom_")) {
+                        if (command.startsWith("zoom_")) {
                             val requested = command.removePrefix("zoom_").toFloatOrNull()
                             if (requested != null) {
                                 val rtc = engine
@@ -229,15 +231,31 @@ class AgoraLiveCameraService : Service() {
         when (snapshot.getString("remoteAudioCommand")) {
             "audio_on" -> {
                 if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    audioActivationPending = true
                     startForegroundCompat("Permintaan audio diterima. Ketuk notifikasi ini untuk memberi izin mikrofon.")
                 } else if (isAppInForeground()) {
                     enableAudioFromVisibleActivity()
                 } else {
+                    audioActivationPending = true
                     startForegroundCompat("Permintaan audio diterima. Ketuk notifikasi ini untuk mengaktifkan mikrofon nmaX.")
                 }
             }
             "audio_off" -> disableAudio()
         }
+    }
+
+    private fun applyResolutionCommand(snapshot: com.google.firebase.firestore.DocumentSnapshot) {
+        val at = snapshot.getTimestamp("remoteCameraResolutionCommandAt")
+        if (!hasResolutionCommandBaseline) {
+            hasResolutionCommandBaseline = true
+            lastResolutionCommandAt = at?.let { it.seconds * 1_000_000_000L + it.nanoseconds } ?: 0L
+            return
+        }
+        if (at == null) return
+        val atNs = at.seconds * 1_000_000_000L + at.nanoseconds
+        if (atNs <= lastResolutionCommandAt) return
+        lastResolutionCommandAt = atNs
+        applyResolution(snapshot.getString("remoteCameraResolutionCommand").orEmpty())
     }
 
     private fun isAppInForeground(): Boolean {
@@ -248,10 +266,12 @@ class AgoraLiveCameraService : Service() {
 
     private fun enableAudioFromVisibleActivity() {
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            audioActivationPending = true
             startForegroundCompat("Izin mikrofon belum diberikan. Ketuk notifikasi untuk memberi izin.")
             return
         }
         if (!isAppInForeground()) {
+            audioActivationPending = true
             startForegroundCompat("Untuk keamanan Android, buka notifikasi nmaX lalu aktifkan audio dari sana.")
             return
         }
@@ -274,12 +294,15 @@ class AgoraLiveCameraService : Service() {
                 return
             }
             audioEnabled = true
+            audioActivationPending = false
             startForegroundCompat("Mikrofon nmaX aktif dan audio dikirim ke Promagh.")
         } catch (error: SecurityException) {
             audioEnabled = false
-            startForegroundCompat("Android menolak akses mikrofon. Buka nmaX dan aktifkan ulang audio.")
+            audioActivationPending = true
+            startForegroundCompat("Android menolak akses mikrofon. Ketuk notifikasi untuk mengaktifkan ulang audio.")
         } catch (error: Exception) {
             audioEnabled = false
+            audioActivationPending = true
             startForegroundCompat("Gagal mengaktifkan mikrofon: ${error.localizedMessage ?: "kesalahan sistem"}.")
         }
     }
@@ -297,6 +320,7 @@ class AgoraLiveCameraService : Service() {
             }
         }
         audioEnabled = false
+        audioActivationPending = false
         startForegroundCompat("Mikrofon nmaX mati.")
     }
 
@@ -327,7 +351,7 @@ class AgoraLiveCameraService : Service() {
             .setContentText(message)
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
-        if (Build.VERSION.SDK_INT >= 23) {
+        if (Build.VERSION.SDK_INT >= 23 && audioActivationPending) {
             val openAudioIntent = Intent(this, AgoraLiveCameraAudioActivationActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             val pendingIntent = PendingIntent.getActivity(
