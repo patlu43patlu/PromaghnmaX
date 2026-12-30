@@ -155,10 +155,10 @@ class AgoraLiveCameraService : Service() {
                     VideoEncoderConfiguration.ORIENTATION_MODE.ORIENTATION_MODE_ADAPTIVE
                 ).apply {
                     degradationPrefer =
-                        VideoEncoderConfiguration.DEGRADATION_PREFERENCE.MAINTAIN_AUTO
+                        VideoEncoderConfiguration.DEGRADATION_PREFERENCE.MAINTAIN_QUALITY
                     advanceOptions = VideoEncoderConfiguration.AdvanceOptions(
                         VideoEncoderConfiguration.ENCODING_PREFERENCE.PREFER_AUTO,
-                        VideoEncoderConfiguration.COMPRESSION_PREFERENCE.PREFER_COMPRESSION_AUTO,
+                        VideoEncoderConfiguration.COMPRESSION_PREFERENCE.PREFER_QUALITY,
                         false
                     )
                 }
@@ -436,11 +436,11 @@ class AgoraLiveCameraService : Service() {
             VideoEncoderConfiguration.STANDARD_BITRATE,
             VideoEncoderConfiguration.ORIENTATION_MODE.ORIENTATION_MODE_ADAPTIVE
         )
-        // Let Agora select its degradation strategy and compression preference for current conditions.
-        config.degradationPrefer = VideoEncoderConfiguration.DEGRADATION_PREFERENCE.MAINTAIN_AUTO
+        // Prioritize image detail: under constrained bandwidth, reduce frame rate before sacrificing resolution.
+        config.degradationPrefer = VideoEncoderConfiguration.DEGRADATION_PREFERENCE.MAINTAIN_QUALITY
         config.advanceOptions = VideoEncoderConfiguration.AdvanceOptions(
             VideoEncoderConfiguration.ENCODING_PREFERENCE.PREFER_AUTO,
-            VideoEncoderConfiguration.COMPRESSION_PREFERENCE.PREFER_COMPRESSION_AUTO,
+            VideoEncoderConfiguration.COMPRESSION_PREFERENCE.PREFER_QUALITY,
             false
         )
         val result = engine?.setVideoEncoderConfiguration(config) ?: -1
