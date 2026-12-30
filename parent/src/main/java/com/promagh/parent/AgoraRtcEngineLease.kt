@@ -14,6 +14,9 @@ internal object AgoraRtcEngineLease {
     }
 
     @Synchronized
+    fun isAvailable(): Boolean = owner == null
+
+    @Synchronized
     fun release(requestedOwner: String) {
         if (owner == requestedOwner) owner = null
     }
