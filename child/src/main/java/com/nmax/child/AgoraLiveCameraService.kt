@@ -1,6 +1,8 @@
 package com.nmax.child
 
+import android.app.ActivityManager
 import android.app.Notification
+import android.app.PendingIntent
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
@@ -38,6 +40,9 @@ class AgoraLiveCameraService : Service() {
     private var ownsAgoraEngineLease = false
     private var hasSeenViewer = false
     private var lastCommandAt = 0L
+    private var lastAudioCommandAt = 0L
+    private var hasAudioCommandBaseline = false
+    private var audioEnabled = false
 
     override fun onCreate() {
         super.onCreate()
@@ -45,6 +50,10 @@ class AgoraLiveCameraService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_ENABLE_AUDIO) {
+            enableAudioFromVisibleActivity()
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_STOP) {
             stopSelf()
             return START_NOT_STICKY
@@ -133,6 +142,7 @@ class AgoraLiveCameraService : Service() {
                 val rtc = RtcEngine.create(rtcConfig)
                 engine = rtc
                 check(rtc.enableVideo() == 0) { "Agora tidak dapat mengaktifkan video kamera." }
+                check(rtc.enableLocalAudio(false) == 0) { "Mikrofon nmaX tidak dapat dinonaktifkan saat awal sesi." }
                 val options = ChannelMediaOptions().apply {
                     clientRoleType = Constants.CLIENT_ROLE_BROADCASTER
                     publishCameraTrack = true
@@ -168,7 +178,8 @@ class AgoraLiveCameraService : Service() {
                     stopSelf()
                     return@addSnapshotListener
                 }
-                // Run each command once: other writes to this document (e.g. heartbeat) re-fire the listener.
+                applyAudioCommand(snapshot)
+                // Run each camera command once: other writes to this document (e.g. heartbeat) re-fire the listener.
                 val at = snapshot.getTimestamp("remoteCameraCommandAt") ?: return@addSnapshotListener
                 val atNs = at.seconds * 1_000_000_000L + at.nanoseconds
                 if (atNs <= lastCommandAt) return@addSnapshotListener
@@ -204,6 +215,91 @@ class AgoraLiveCameraService : Service() {
         return true
     }
 
+    private fun applyAudioCommand(snapshot: com.google.firebase.firestore.DocumentSnapshot) {
+        val at = snapshot.getTimestamp("remoteAudioCommandAt")
+        if (!hasAudioCommandBaseline) {
+            hasAudioCommandBaseline = true
+            lastAudioCommandAt = at?.let { it.seconds * 1_000_000_000L + it.nanoseconds } ?: 0L
+            return
+        }
+        if (at == null) return
+        val atNs = at.seconds * 1_000_000_000L + at.nanoseconds
+        if (atNs <= lastAudioCommandAt) return
+        lastAudioCommandAt = atNs
+        when (snapshot.getString("remoteAudioCommand")) {
+            "audio_on" -> {
+                if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    startForegroundCompat("Permintaan audio diterima. Ketuk notifikasi ini untuk memberi izin mikrofon.")
+                } else if (isAppInForeground()) {
+                    enableAudioFromVisibleActivity()
+                } else {
+                    startForegroundCompat("Permintaan audio diterima. Ketuk notifikasi ini untuk mengaktifkan mikrofon nmaX.")
+                }
+            }
+            "audio_off" -> disableAudio()
+        }
+    }
+
+    private fun isAppInForeground(): Boolean {
+        val process = ActivityManager.RunningAppProcessInfo()
+        ActivityManager.getMyMemoryState(process)
+        return process.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }
+
+    private fun enableAudioFromVisibleActivity() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            startForegroundCompat("Izin mikrofon belum diberikan. Ketuk notifikasi untuk memberi izin.")
+            return
+        }
+        if (!isAppInForeground()) {
+            startForegroundCompat("Untuk keamanan Android, buka notifikasi nmaX lalu aktifkan audio dari sana.")
+            return
+        }
+        val rtc = engine ?: run {
+            startForegroundCompat("Agora belum siap menerima audio.")
+            return
+        }
+        try {
+            val enabled = rtc.enableLocalAudio(true)
+            if (enabled != 0) {
+                startForegroundCompat("nmaX gagal mengaktifkan mikrofon (kode $enabled).")
+                return
+            }
+            val published = rtc.updateChannelMediaOptions(
+                ChannelMediaOptions().apply { publishMicrophoneTrack = true }
+            )
+            if (published != 0) {
+                rtc.enableLocalAudio(false)
+                startForegroundCompat("nmaX gagal menerbitkan audio (kode $published).")
+                return
+            }
+            audioEnabled = true
+            startForegroundCompat("Mikrofon nmaX aktif dan audio dikirim ke Promagh.")
+        } catch (error: SecurityException) {
+            audioEnabled = false
+            startForegroundCompat("Android menolak akses mikrofon. Buka nmaX dan aktifkan ulang audio.")
+        } catch (error: Exception) {
+            audioEnabled = false
+            startForegroundCompat("Gagal mengaktifkan mikrofon: ${error.localizedMessage ?: "kesalahan sistem"}.")
+        }
+    }
+
+    private fun disableAudio() {
+        val rtc = engine
+        if (rtc != null) {
+            try {
+                rtc.updateChannelMediaOptions(
+                    ChannelMediaOptions().apply { publishMicrophoneTrack = false }
+                )
+                rtc.enableLocalAudio(false)
+            } catch (error: Exception) {
+                Log.w(TAG, "Unable to disable Agora microphone cleanly", error)
+            }
+        }
+        audioEnabled = false
+        startForegroundCompat("Mikrofon nmaX mati.")
+    }
+
     private fun applyResolution(resolution: String) {
         val dimensions = when (resolution) {
             "360p" -> VideoEncoderConfiguration.VD_640x360
@@ -224,16 +320,27 @@ class AgoraLiveCameraService : Service() {
     }
 
     private fun startForegroundCompat(message: String) {
-        val notification = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
+        val notificationBuilder = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
             else Notification.Builder(this))
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setContentTitle("nmaX • Agora Live Camera")
             .setContentText(message)
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
-            .build()
+        if (Build.VERSION.SDK_INT >= 23) {
+            val openAudioIntent = Intent(this, AgoraLiveCameraAudioActivationActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            val pendingIntent = PendingIntent.getActivity(
+                this, 7531, openAudioIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            notificationBuilder.setContentIntent(pendingIntent)
+        }
+        val notification = notificationBuilder.build()
         if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA)
+            val serviceTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
+                if (audioEnabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+            startForeground(NOTIFICATION_ID, notification, serviceTypes)
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
@@ -270,6 +377,7 @@ class AgoraLiveCameraService : Service() {
     companion object {
         const val ACTION_START = "com.nmax.child.AGORALIVE_CAMERA_START"
         const val ACTION_STOP = "com.nmax.child.AGORALIVE_CAMERA_STOP"
+        const val ACTION_ENABLE_AUDIO = "com.nmax.child.AGORALIVE_CAMERA_ENABLE_AUDIO"
         const val EXTRA_SESSION_ID = "agora_live_camera_session_id"
         private const val CHANNEL_ID = "nmax_agora_live_camera"
         private const val NOTIFICATION_ID = 7530
