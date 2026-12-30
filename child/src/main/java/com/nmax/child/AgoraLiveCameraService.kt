@@ -133,8 +133,30 @@ class AgoraLiveCameraService : Service() {
                     stopSelf()
                     return@addSnapshotListener
                 }
-                if (snapshot.getString("remoteCameraCommand") == "stop") {
-                    stopSelf()
+                when (snapshot.getString("remoteCameraCommand")) {
+                    "stop" -> stopSelf()
+                    "switch_camera" -> {
+                        val result = engine?.switchCamera() ?: -1
+                        if (result != 0) startForegroundCompat("Agora gagal mengganti kamera (kode $result).")
+                    }
+                    "flash_on", "flash_off" -> {
+                        val enabled = snapshot.getString("remoteCameraCommand") == "flash_on"
+                        val result = engine?.setCameraTorchOn(enabled) ?: -1
+                        if (result != 0) startForegroundCompat("Flash tidak tersedia atau kamera belum siap (kode $result).")
+                    }
+                    else -> {
+                        val command = snapshot.getString("remoteCameraCommand").orEmpty()
+                        if (command.startsWith("zoom_")) {
+                            val requested = command.removePrefix("zoom_").toFloatOrNull()
+                            if (requested != null) {
+                                val rtc = engine
+                                val maximum = rtc?.cameraMaxZoomFactor ?: 1f
+                                val factor = requested.coerceIn(1f, maximum.coerceAtLeast(1f))
+                                val result = rtc?.setCameraZoomFactor(factor) ?: -1
+                                if (result < 0) startForegroundCompat("Agora gagal mengubah zoom (kode $result).")
+                            }
+                        }
+                    }
                 }
             }
         return true
