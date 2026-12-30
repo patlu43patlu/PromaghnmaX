@@ -34,7 +34,7 @@ class AgoraLiveCameraConfigActivity : Activity() {
             setTypeface(null, android.graphics.Typeface.BOLD)
         })
         root.addView(TextView(this).apply {
-            text = "Masukkan App ID dan nama channel yang sama pada kedua perangkat. Token harus khusus untuk peran pengirim nmaX dan UID yang diisi di bawah."
+            text = "Gunakan channel khusus Agora Live Camera yang sama pada kedua perangkat, terpisah dari Cermin Agora. Token harus khusus untuk peran pengirim nmaX dan UID yang diisi di bawah."
             textSize = 13f
             setTextColor(Color.rgb(92, 104, 122))
             setPadding(0, dp(8), 0, dp(18))
