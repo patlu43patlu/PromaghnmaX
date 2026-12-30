@@ -13,7 +13,6 @@ import android.os.IBinder
 import android.util.Log
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
-import com.google.firebase.firestore.ktx.toObject
 import io.agora.rtc2.ChannelMediaOptions
 import io.agora.rtc2.Constants
 import io.agora.rtc2.IRtcEngineEventHandler
@@ -76,15 +75,13 @@ class AgoraScreenMirrorService : Service() {
                 val code = NmaxPreferences.get(this@AgoraScreenMirrorService)
                     .getString("paired_code", null)?.takeIf { it.matches(Regex("^[0-9]{8}$")) }
                     ?: throw IllegalStateException("Kode pemasangan nmaX tidak tersedia.")
-                val document = FirebaseFirestore.getInstance().collection("pairingCodes").document(code).get().await()
-                val selectedSlot = document.getLong("remoteScreenServerSlot")?.toInt()
-                    ?: throw IllegalStateException("Promagh belum mengirim pilihan server Cermin Agora.")
-                if (selectedSlot !in 1..15) throw IllegalStateException("Slot server Cermin Agora tidak valid.")
                 check(startListeningForStopCommand(code, sessionCommandAtMs)) {
                     "Listener perintah Cermin Agora tidak dapat dimulai."
                 }
 
-                val tokenSession = AgoraScreenMirrorTokenClient.requestToken(code, selectedSlot)
+                // Worker resolves the exact slot from the session created by Parent.
+                // No server-slot field is written to or read from Firestore.
+                val tokenSession = AgoraScreenMirrorTokenClient.requestToken(code)
                 val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                 val mediaProjection = manager.getMediaProjection(resultCode, resultData)
                     ?: throw IllegalStateException("Izin MediaProjection tidak dapat digunakan.")
