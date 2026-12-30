@@ -20,8 +20,8 @@ import io.agora.rtc2.RtcEngineConfig
 import io.agora.rtc2.video.VideoCanvas
 
 /**
- * Audience-only Agora camera viewer. It owns its own RTC engine and command
- * session; the existing LiveKit Live Camera page remains untouched.
+ * Broadcaster-role Agora camera receiver. It does not publish camera or microphone;
+ * the existing LiveKit Live Camera page remains untouched.
  */
 class AgoraLiveCameraViewerActivity : Activity() {
     private var engine: RtcEngine? = null
@@ -181,7 +181,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
             engine = rtc
             check(rtc.enableVideo() == 0) { "Agora tidak dapat mengaktifkan video." }
             val options = ChannelMediaOptions().apply {
-                clientRoleType = Constants.CLIENT_ROLE_AUDIENCE
+                clientRoleType = Constants.CLIENT_ROLE_BROADCASTER
                 autoSubscribeVideo = true
                 autoSubscribeAudio = false
                 publishCameraTrack = false
