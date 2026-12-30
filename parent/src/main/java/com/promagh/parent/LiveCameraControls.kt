@@ -30,6 +30,7 @@ class LiveCameraControls(
     private lateinit var zoomValue: TextView
     private var audioIcon: ImageView? = null
     private var flashIcon: ImageView? = null
+    private var switchCameraIcon: ImageView? = null
     private var zoomPopup: PopupWindow? = null
     private var morePopup: PopupWindow? = null
 
@@ -60,6 +61,7 @@ class LiveCameraControls(
         addIcon(Kind.SWITCH, "Ganti kamera") {
             frontCamera = !frontCamera
             updateFlash()
+            updateSwitchCameraIcon()
             onSwitchCamera()
         }
         addIcon(Kind.FULL, "Layar penuh") { onFullscreen() }
@@ -114,6 +116,7 @@ class LiveCameraControls(
             contentDescription = description
             setOnClickListener { if (enabled || kind == Kind.CLOSE) action(this) }
         }
+        if (kind == Kind.SWITCH) switchCameraIcon = icon
         bar.addView(icon, lp(0, dp(48), 1f))
     }
 
@@ -173,6 +176,13 @@ class LiveCameraControls(
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
             showAsDropDown(anchor, -dp(64), -dp(4), Gravity.END)
         }
+    }
+
+    private fun updateSwitchCameraIcon() {
+        switchCameraIcon?.setImageResource(
+            if (frontCamera) R.drawable.ic_live_camera_switch_front
+            else R.drawable.ic_live_camera_switch
+        )
     }
 
     private fun updateFlash() {
