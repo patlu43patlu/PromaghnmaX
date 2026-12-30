@@ -214,12 +214,20 @@ class LiveCameraControls(
                 }
                 Kind.MORE -> { c.drawCircle(24f,10f,3.5f,fill); c.drawCircle(24f,24f,3.5f,fill); c.drawCircle(24f,38f,3.5f,fill) }
                 Kind.AUDIO_ON, Kind.AUDIO_OFF -> {
-                    val p = Path().apply { moveTo(8f,19f); lineTo(16f,19f); lineTo(27f,10f); lineTo(27f,38f); lineTo(16f,29f); lineTo(8f,29f); close() }
+                    val p = Path().apply {
+                        moveTo(6f,18f); lineTo(15f,18f); lineTo(27f,8f)
+                        quadTo(30f,6f,30f,10f); lineTo(30f,38f)
+                        quadTo(30f,42f,27f,40f); lineTo(15f,30f)
+                        lineTo(6f,30f); quadTo(4f,30f,4f,28f); lineTo(4f,20f)
+                        quadTo(4f,18f,6f,18f); close()
+                    }
                     c.drawPath(p,fill)
                     if (kind == Kind.AUDIO_ON) {
-                        c.drawArc(RectF(20f,12f,42f,36f),-55f,110f,false,stroke)
-                        c.drawArc(RectF(17f,6f,48f,42f),-55f,110f,false,stroke)
-                    } else { c.drawLine(32f,17f,43f,31f,stroke); c.drawLine(43f,17f,32f,31f,stroke) }
+                        c.drawArc(RectF(25f,11f,43f,37f),-58f,116f,false,stroke)
+                        c.drawArc(RectF(23f,4f,49f,44f),-58f,116f,false,stroke)
+                    } else {
+                        c.drawLine(12f,7f,42f,41f,stroke)
+                    }
                 }
                 Kind.FLASH_ON, Kind.FLASH_OFF -> {
                     val p = Path().apply { moveTo(27f,5f); lineTo(13f,26f); lineTo(23f,26f); lineTo(19f,43f); lineTo(36f,19f); lineTo(26f,19f); close() }
