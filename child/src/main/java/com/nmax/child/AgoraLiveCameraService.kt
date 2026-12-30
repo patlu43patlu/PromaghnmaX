@@ -150,7 +150,7 @@ class AgoraLiveCameraService : Service() {
                             val requested = command.removePrefix("zoom_").toFloatOrNull()
                             if (requested != null) {
                                 val rtc = engine
-                                val maximum = rtc?.cameraMaxZoomFactor ?: 1f
+                                val maximum = rtc?.getCameraMaxZoomFactor() ?: 1f
                                 val factor = requested.coerceIn(1f, maximum.coerceAtLeast(1f))
                                 val result = rtc?.setCameraZoomFactor(factor) ?: -1
                                 if (result < 0) startForegroundCompat("Agora gagal mengubah zoom (kode $result).")
