@@ -409,6 +409,9 @@ class MainActivity : Activity() {
         content.addView(secondaryButton("Konfigurasi Agora Screen Mirror") {
             startActivity(Intent(this, AgoraScreenMirrorConfigActivity::class.java))
         }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(10) })
+        content.addView(secondaryButton("Konfigurasi Agora Live Camera") {
+            startActivity(Intent(this, AgoraLiveCameraConfigActivity::class.java))
+        }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
         content.addView(secondaryButton("Diagnostik koneksi nmaX") { showRecoveryDiagnostics() },
             LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(10) })
         content.addView(secondaryButton("Diagnostik Live Camera") { showCameraDiagnostics() },
