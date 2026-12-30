@@ -4,6 +4,7 @@ import com.promagh.parent.DashboardVectorIcon
 import com.promagh.parent.R
 import com.promagh.parent.livekit.RemoteServerProbe
 import com.promagh.parent.livekit.RemoteTokenClient
+import com.promagh.parent.livekit.AgoraLiveCameraServerClient
 import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Color
@@ -74,6 +75,34 @@ internal class ParentServerManager(
     private var urlViews: Map<Int, TextView> = emptyMap()
     private var testViews: Map<Int, TextView> = emptyMap()
     private val testingSlots = mutableSetOf<Int>()
+    private var selectedTab = "livekit"
+    private var agoraStatusViews: Map<Int, TextView> = emptyMap()
+    private var agoraAppIdViews: Map<Int, TextView> = emptyMap()
+    private val agoraRefreshRunnable = object : Runnable {
+        override fun run() {
+            if (!isPageOpen() || selectedTab != "agora") return
+            scope.launch {
+                try {
+                    val statuses = AgoraLiveCameraServerClient.getStatuses().associateBy { it.slot }
+                    agoraStatusViews.forEach { (slot, view) ->
+                        val item = statuses[slot]
+                        agoraAppIdViews[slot]?.text = item?.appId?.let { "App ID: ${it.take(8)}…" } ?: "Belum ada App ID"
+                        when (item?.status ?: "unknown") {
+                            "active" -> pill(view, "Aktif", iosGreen, pillGreenBg)
+                            "ready" -> pill(view, "Siap, belum diuji", iosOrange, pillOrangeBg)
+                            "quota_exhausted" -> pill(view, "Kuota habis", iosOrange, pillOrangeBg)
+                            "invalid_credentials" -> pill(view, "Kredensial tidak valid", iosRed, pillRedBg)
+                            "not_configured" -> pill(view, "Belum diisi", iosSecondaryLabel, pillGrayBg)
+                            else -> pill(view, "Belum diketahui", iosSecondaryLabel, pillGrayBg)
+                        }
+                    }
+                } catch (_: Exception) {
+                    agoraStatusViews.values.forEach { pill(it, "Gagal memeriksa", iosOrange, pillOrangeBg) }
+                }
+                if (isPageOpen() && selectedTab == "agora") handler.postDelayed(this@object, 60_000L)
+            }
+        }
+    }
 
     private fun pill(view: TextView, text: String, fg: Int, bg: Int) {
         view.text = text
@@ -152,6 +181,29 @@ internal class ParentServerManager(
             setOnClickListener { action() }
         }
 
+    private fun tabSelector(): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        background = rounded(Color.rgb(229, 229, 234), dp(10), dp(10), dp(10), dp(10), dp(10))
+        setPadding(dp(3), dp(3), dp(3), dp(3))
+        fun tab(title: String, key: String): TextView = TextView(context).apply {
+            text = title
+            textSize = 14f
+            gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(if (selectedTab == key) iosTextLabel else iosSecondaryLabel)
+            background = if (selectedTab == key) rounded(Color.WHITE, dp(8), dp(8), dp(8), dp(8), dp(8)) else null
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            setOnClickListener {
+                if (selectedTab != key) {
+                    selectedTab = key
+                    show()
+                }
+            }
+        }
+        addView(tab("Server LiveKit", "livekit"), LinearLayout.LayoutParams(0, dp(40), 1f))
+        addView(tab("Server Agora", "agora"), LinearLayout.LayoutParams(0, dp(40), 1f))
+    }
+
     /** A flat, borderless, white "grouped" card — rows are added by [content]. */
     private fun groupedCard(parent: LinearLayout, content: LinearLayout.() -> Unit) {
         val box = LinearLayout(context).apply {
@@ -175,6 +227,11 @@ internal class ParentServerManager(
     fun show() {
         setPageOpen(true)
         handler.removeCallbacks(refreshRunnable)
+        handler.removeCallbacks(agoraRefreshRunnable)
+        if (selectedTab == "agora") {
+            showAgora()
+            return
+        }
         // Nav bar and status bar share the page's own background, so the top of the
         // screen reads as one continuous surface instead of a bar sitting on top of it.
         updateStatusBar(iosGroupedBg, true, iosGroupedBg)
@@ -214,8 +271,9 @@ internal class ParentServerManager(
             setPadding(dp(16), dp(14), dp(16), 0)
         }
         header.addView(iosText("Pengelola Server", 30f, iosTextLabel, true).apply {
-            setPadding(dp(2), 0, dp(2), dp(4))
+            setPadding(dp(2), 0, dp(2), dp(10))
         })
+        header.addView(tabSelector(), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
         header.addView(iosText("15 server LiveKit", 15f, iosSecondaryLabel).apply {
             setPadding(dp(2), 0, dp(2), dp(16))
         })
@@ -322,6 +380,231 @@ internal class ParentServerManager(
         refreshNow()
     }
 
+    private fun showAgora() {
+        setPageOpen(true)
+        handler.removeCallbacks(refreshRunnable)
+        handler.removeCallbacks(agoraRefreshRunnable)
+        updateStatusBar(iosGroupedBg, true, iosGroupedBg)
+        root.removeAllViews()
+        root.setBackgroundColor(iosGroupedBg)
+
+        val navBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(10), dp(18), dp(10))
+            setBackgroundColor(iosGroupedBg)
+        }
+        val backButton = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Kembali"
+            setPadding(dp(6), dp(6), dp(10), dp(6))
+            setOnClickListener {
+                setPageOpen(false)
+                stop()
+                onBack()
+            }
+            addView(DashboardVectorIcon(context, "back", iosBlue), LinearLayout.LayoutParams(dp(20), dp(20)))
+            addView(iosText("Kembali", 17f, iosBlue).apply { setPadding(dp(2), 0, 0, 0) })
+        }
+        navBar.addView(backButton)
+        root.addView(navBar, matchWrap())
+
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), 0)
+        }
+        header.addView(iosText("Pengelola Server", 30f, iosTextLabel, true).apply {
+            setPadding(dp(2), 0, dp(2), dp(10))
+        })
+        header.addView(tabSelector(), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
+        header.addView(iosText("15 slot Agora Live Camera", 15f, iosSecondaryLabel).apply {
+            setPadding(dp(2), 0, dp(2), dp(8))
+        })
+        header.addView(iosFilledButton("Periksa status sekarang") { refreshAgoraNow() },
+            LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(10) })
+        header.addView(iosText(
+            "App ID dan App Certificate disimpan terenkripsi di Worker. App Certificate tidak dikirim ke Promagh maupun nmaX.",
+            13f, iosSecondaryLabel
+        ).apply { setPadding(dp(2), 0, dp(2), dp(8)) })
+        header.addView(iosText(
+            "Status Aktif hanya dicatat setelah perangkat berhasil bergabung ke RTC. Slot yang belum pernah diuji tetap berstatus Siap.",
+            12f, iosSecondaryLabel
+        ).apply { setPadding(dp(2), 0, dp(2), dp(14)) })
+        root.addView(header, matchWrap())
+
+        val cardArea = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), 0, dp(16), dp(14))
+        }
+        val cardBox = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(iosCard, dp(10), dp(10), dp(10), dp(10), dp(10))
+            clipToOutline = true
+        }
+        val rowsScroll = ScrollView(context).apply { isVerticalScrollBarEnabled = false }
+        val rowsColumn = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val statuses = linkedMapOf<Int, TextView>()
+        val appIds = linkedMapOf<Int, TextView>()
+        rowsColumn.apply {
+            for (slot in 1..15) {
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(14), dp(11), dp(14), dp(11))
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { showAgoraConfigDialog(slot) }
+                }
+                val badge = FrameLayout(context).apply {
+                    background = rounded(Color.rgb(228, 240, 255), dp(9), dp(9), dp(9), dp(9), dp(9))
+                    addView(iosText(slot.toString().padStart(2, '0'), 13f, iosBlue, true).apply {
+                        gravity = Gravity.CENTER
+                    }, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+                }
+                row.addView(badge, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(12) })
+                val details = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+                val titleRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                titleRow.addView(iosText("Agora ${slot.toString().padStart(2, '0')}", 15f, iosTextLabel, true))
+                val status = TextView(context).apply {
+                    textSize = 10f
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    setPadding(dp(7), dp(2), dp(7), dp(2))
+                    gravity = Gravity.CENTER
+                }
+                pill(status, "Memeriksa…", iosSecondaryLabel, pillGrayBg)
+                statuses[slot] = status
+                titleRow.addView(status, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
+                details.addView(titleRow)
+                val appId = iosText("Memuat App ID…", 12f, iosSecondaryLabel)
+                appIds[slot] = appId
+                details.addView(appId)
+                row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(DashboardVectorIcon(context, "chevron", Color.rgb(199, 199, 204)),
+                    LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginStart = dp(8) })
+                addView(row, matchWrap())
+                if (slot < 15) insetSeparator(this, 14 + 34 + 12)
+            }
+        }
+        agoraStatusViews = statuses
+        agoraAppIdViews = appIds
+        rowsScroll.addView(rowsColumn)
+        cardBox.addView(rowsScroll, LinearLayout.LayoutParams(-1, -1))
+        cardArea.addView(cardBox, LinearLayout.LayoutParams(-1, -1))
+        root.addView(cardArea, LinearLayout.LayoutParams(-1, 0, 1f))
+        refreshAgoraNow()
+    }
+
+    private fun refreshAgoraNow() {
+        agoraRefreshRunnable.run()
+    }
+
+    private fun showAgoraConfigDialog(slot: Int) {
+        val slotLabel = slot.toString().padStart(2, '0')
+        lateinit var dialog: AlertDialog
+        val form = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(18), dp(22), dp(20))
+        }
+        val titleRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        titleRow.addView(iosText("Agora Server $slotLabel", 19f, iosTextLabel, true),
+            LinearLayout.LayoutParams(0, -2, 1f))
+        titleRow.addView(FrameLayout(context).apply {
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Tutup"
+            background = rounded(Color.rgb(242, 242, 247), dp(14), dp(14), dp(14), dp(14), dp(14))
+            setOnClickListener { dialog.dismiss() }
+            addView(DashboardVectorIcon(context, "close", iosSecondaryLabel),
+                FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER))
+        }, LinearLayout.LayoutParams(dp(28), dp(28)))
+        form.addView(titleRow.apply { setPadding(0, 0, 0, dp(4)) })
+        form.addView(iosText(
+            "Masukkan App ID dan App Certificate dari project Agora. Certificate hanya dikirim ke Worker dan tidak disimpan di perangkat.",
+            13f, iosSecondaryLabel
+        ).apply { setPadding(0, 0, 0, dp(14)) })
+
+        val fieldBg = Color.rgb(242, 242, 247)
+        fun field(hintText: String, secret: Boolean = false): EditText =
+            EditText(context).apply {
+                hint = hintText
+                isSingleLine = true
+                textSize = 14f
+                setTextColor(iosTextLabel)
+                setHintTextColor(iosSecondaryLabel)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = rounded(fieldBg, dp(10), dp(10), dp(10), dp(10), dp(10))
+                if (secret) inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                    android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }
+        val appIdInput = field("Agora App ID")
+        val certInput = field("Agora App Certificate", true)
+        form.addView(appIdInput, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(9) })
+        form.addView(certInput, LinearLayout.LayoutParams(-1, dp(50)))
+        val save = iosFilledButton("Simpan konfigurasi") {
+            val appId = appIdInput.text.toString().trim()
+            val certificate = certInput.text.toString().trim()
+            if (appId.isBlank() || certificate.isBlank()) {
+                toast("Lengkapi App ID dan App Certificate.")
+            } else {
+                save.isEnabled = false
+                (save as TextView).text = "Menyimpan…"
+                scope.launch {
+                    try {
+                        AgoraLiveCameraServerClient.saveConfig(slot, appId, certificate)
+                        appIdInput.text?.clear()
+                        certInput.text?.clear()
+                        toast("Konfigurasi Agora Server $slotLabel tersimpan terenkripsi.")
+                        dialog.dismiss()
+                        refreshAgoraNow()
+                    } catch (error: Exception) {
+                        save.isEnabled = true
+                        (save as TextView).text = "Simpan konfigurasi"
+                        toast(error.localizedMessage ?: "Gagal menyimpan konfigurasi Agora.")
+                    }
+                }
+            }
+        }
+        form.addView(save, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(10) })
+        val delete = TextView(context).apply {
+            text = "Hapus slot ini"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(iosRed)
+            setPadding(0, dp(12), 0, dp(4))
+            setOnClickListener {
+                AlertDialog.Builder(context)
+                    .setTitle("Hapus Agora Server $slotLabel?")
+                    .setMessage("App ID dan App Certificate terenkripsi pada slot ini akan dihapus dari Worker.")
+                    .setNegativeButton("Batal", null)
+                    .setPositiveButton("Hapus") { _, _ ->
+                        scope.launch {
+                            try {
+                                AgoraLiveCameraServerClient.deleteConfig(slot)
+                                toast("Agora Server $slotLabel dihapus.")
+                                dialog.dismiss()
+                                refreshAgoraNow()
+                            } catch (error: Exception) {
+                                toast(error.localizedMessage ?: "Gagal menghapus slot Agora.")
+                            }
+                        }
+                    }.show()
+            }
+        }
+        form.addView(delete, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(4) })
+        dialog = AlertDialog.Builder(context).setView(form).create()
+        dialog.show()
+        styleIosDialog(dialog)
+    }
+
     private fun testSlot(slot: Int) {
         if (!testingSlots.add(slot)) return
         statusViews[slot]?.let { pill(it, "Menguji…", iosSecondaryLabel, pillGrayBg) }
@@ -344,11 +627,12 @@ internal class ParentServerManager(
     }
 
     fun refreshNow() {
-        refreshRunnable.run()
+        if (selectedTab == "agora") refreshAgoraNow() else refreshRunnable.run()
     }
 
     fun stop() {
         handler.removeCallbacks(refreshRunnable)
+        handler.removeCallbacks(agoraRefreshRunnable)
     }
 
     fun clear() {
@@ -356,6 +640,8 @@ internal class ParentServerManager(
         statusViews = emptyMap()
         urlViews = emptyMap()
         testViews = emptyMap()
+        agoraStatusViews = emptyMap()
+        agoraAppIdViews = emptyMap()
     }
 
     /** Dialog chrome styled to match this screen, instead of the app's shared dialog look. */
