@@ -73,7 +73,7 @@ internal object AgoraLiveCameraTokenClient {
         if (appId.isBlank() || channel.isBlank() || token.isBlank() || uid <= 0 || slot != preferredSlot) {
             throw IllegalStateException("Worker tidak mengembalikan slot Agora yang dipilih Promagh.")
         }
-        TokenSession(appId, channel, uid, token, slot)
+        return TokenSession(appId, channel, uid, token, slot)
     }
 
     suspend fun reportInvalidCredentials(pairingCode: String, slot: Int) {
