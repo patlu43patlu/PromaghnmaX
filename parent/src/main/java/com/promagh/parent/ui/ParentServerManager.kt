@@ -112,7 +112,7 @@ internal class ParentServerManager(
 
     private val refreshRunnable = object : Runnable {
         override fun run() {
-            if (!isPageOpen()) return
+            if (!isPageOpen() || selectedTab != "livekit") return
             val task = this
             statusViews.forEach { (slot, view) ->
                 if (slot !in testingSlots) pill(view, "Memeriksa…", iosSecondaryLabel, pillGrayBg)
@@ -139,7 +139,7 @@ internal class ParentServerManager(
                         if (slot !in testingSlots) pill(view, "Gagal memeriksa", iosOrange, pillOrangeBg)
                     }
                 }
-                if (isPageOpen()) handler.postDelayed(task, 60_000L)
+                if (isPageOpen() && selectedTab == "livekit") handler.postDelayed(task, 60_000L)
             }
         }
     }
