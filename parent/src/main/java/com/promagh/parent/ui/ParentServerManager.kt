@@ -99,7 +99,7 @@ internal class ParentServerManager(
                 } catch (_: Exception) {
                     agoraStatusViews.values.forEach { pill(it, "Gagal memeriksa", iosOrange, pillOrangeBg) }
                 }
-                if (isPageOpen() && selectedTab == "agora") handler.postDelayed(agoraRefreshRunnable, 60_000L)
+                if (isPageOpen() && selectedTab == "agora") handler.postDelayed(this, 60_000L)
             }
         }
     }
