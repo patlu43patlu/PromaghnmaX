@@ -169,6 +169,11 @@ class AgoraLiveCameraViewerActivity : Activity() {
                     }
 
                     override fun onError(err: Int) {
+                        if (err == 101) {
+                            connectionScope.launch {
+                                AgoraLiveCameraServerClient.reportInvalidCredentials(code, "parent", session.serverSlot)
+                            }
+                        }
                         runOnUiThread {
                             showStatus("Koneksi Agora gagal (kode $err): ${RtcEngine.getErrorDescription(err)}")
                         }
