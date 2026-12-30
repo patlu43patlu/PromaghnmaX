@@ -131,7 +131,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
         }
         val config = AgoraLiveCameraConfigStore.load(this)
         if (config == null || config.uid <= 0) {
-            showStatus("Konfigurasi penerima Agora Live Camera belum lengkap. Atur App ID, channel, UID, dan token.")
+            showStatus("Konfigurasi penerima Agora Live Camera belum lengkap. Tekan Atur, simpan konfigurasi, lalu tutup dan buka ulang halaman ini.")
             return
         }
         sessionId = RemoteCameraSessionId.newAgora()
