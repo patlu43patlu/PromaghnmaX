@@ -265,6 +265,8 @@ class AgoraLiveCameraService : Service() {
             startForegroundCompat("Izin mikrofon belum diberikan. Ketuk notifikasi untuk memberi izin.")
             return
         }
+        // Ensure microphone FGS capability is active before opening the audio capturer.
+        startForegroundCompat("Mengaktifkan mikrofon nmaX…")
         val rtc = engine ?: run {
             startForegroundCompat("Agora belum siap menerima audio.")
             return
@@ -362,8 +364,10 @@ class AgoraLiveCameraService : Service() {
         if (Build.VERSION.SDK_INT >= 29) {
             // Match RemoteMediaService's LiveKit standby service: retain microphone
             // foreground capability for the camera session while capture stays disabled.
+            val hasMicrophonePermission =
+                checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             val serviceTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                (if (hasMicrophonePermission) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
             startForeground(NOTIFICATION_ID, notification, serviceTypes)
         } else {
             startForeground(NOTIFICATION_ID, notification)
