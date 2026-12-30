@@ -4,27 +4,31 @@ import android.app.Activity
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
-import android.view.View
+import android.view.SurfaceView
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.view.SurfaceView
 import android.widget.TextView
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.promagh.parent.livekit.AgoraScreenMirrorServerClient
 import io.agora.rtc2.ChannelMediaOptions
 import io.agora.rtc2.Constants
 import io.agora.rtc2.IRtcEngineEventHandler
 import io.agora.rtc2.RtcEngine
 import io.agora.rtc2.RtcEngineConfig
 import io.agora.rtc2.video.VideoCanvas
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
-/**
- * Separate audience-only viewer for the experimental Agora Screen Mirror path.
- * It intentionally does not instantiate or alter the existing LiveKit viewer.
- */
+/** Dedicated audience-only Agora Screen Mirror receiver. */
 class AgoraScreenMirrorViewerActivity : Activity() {
+    private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var engine: RtcEngine? = null
     private var pairingCode: String? = null
+    private var selectedServerSlot = 0
     private var requestedChild = false
     private var screenRequestSent = false
     private var ownsInstance = false
@@ -50,20 +54,18 @@ class AgoraScreenMirrorViewerActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
-        val title = TextView(this).apply {
+        header.addView(TextView(this).apply {
             text = "Screen Mirror • Agora"
             textSize = 18f
             setTextColor(Color.WHITE)
-        }
-        val close = TextView(this).apply {
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(TextView(this).apply {
             text = "Tutup"
             textSize = 14f
             setTextColor(Color.WHITE)
             setPadding(dp(16), dp(8), dp(4), dp(8))
             setOnClickListener { endSessionByUser() }
-        }
-        header.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(close)
+        })
         root.addView(header)
         videoContainer = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         root.addView(videoContainer, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -81,12 +83,19 @@ class AgoraScreenMirrorViewerActivity : Activity() {
             showStatus("Kode perangkat tidak tersedia.")
             return
         }
-        val config = AgoraScreenMirrorConfigStore.load(this)
-        if (config == null || config.uid <= 0) {
-            showStatus("Konfigurasi Agora penerima belum lengkap. Periksa App ID, channel, UID, dan token.")
-            return
+        activityScope.launch {
+            try {
+                // Promagh selects the slot. nmaX will later be required to follow this exact slot.
+                val session = AgoraScreenMirrorServerClient.requestToken(code, "parent")
+                selectedServerSlot = session.serverSlot
+                startReceiver(session.appId, session.channel, session.uid, session.token, code)
+            } catch (error: Throwable) {
+                showStatus("Token Cermin Agora gagal: ${error.localizedMessage ?: "periksa server"}")
+            }
         }
+    }
 
+    private fun startReceiver(appId: String, channel: String, uid: Int, token: String, code: String) {
         try {
             val handler = object : IRtcEngineEventHandler() {
                 override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
@@ -99,14 +108,12 @@ class AgoraScreenMirrorViewerActivity : Activity() {
                         }
                     }
                 }
-
                 override fun onUserJoined(uid: Int, elapsed: Int) {
                     runOnUiThread {
                         attachRemoteVideo(uid)
                         showStatus("Layar nmaX sedang diterima.")
                     }
                 }
-
                 override fun onUserOffline(uid: Int, reason: Int) {
                     runOnUiThread {
                         remoteSurface?.let { videoContainer.removeView(it) }
@@ -114,16 +121,13 @@ class AgoraScreenMirrorViewerActivity : Activity() {
                         showStatus("Perangkat nmaX terputus.")
                     }
                 }
-
                 override fun onError(err: Int) {
-                    runOnUiThread {
-                        showStatus("Koneksi Agora gagal (kode $err): ${RtcEngine.getErrorDescription(err)}")
-                    }
+                    runOnUiThread { showStatus("Koneksi Agora gagal (kode $err): ${RtcEngine.getErrorDescription(err)}") }
                 }
             }
             val rtcConfig = RtcEngineConfig().apply {
                 mContext = applicationContext
-                mAppId = config.appId
+                mAppId = appId
                 mEventHandler = handler
                 mChannelProfile = Constants.CHANNEL_PROFILE_LIVE_BROADCASTING
             }
@@ -138,8 +142,9 @@ class AgoraScreenMirrorViewerActivity : Activity() {
                 publishMicrophoneTrack = false
                 publishScreenCaptureVideo = false
             }
-            val result = rtc.joinChannel(config.token, config.channel, config.uid, options)
-            check(result == 0) { "Agora gagal bergabung ke channel (kode $result)." }
+            check(rtc.joinChannel(token, channel, uid, options) == 0) {
+                "Agora gagal bergabung ke channel."
+            }
         } catch (error: Throwable) {
             showStatus("Tidak dapat memulai Agora: ${error.localizedMessage ?: "periksa konfigurasi token"}")
         }
@@ -155,10 +160,9 @@ class AgoraScreenMirrorViewerActivity : Activity() {
 
     private fun sendScreenCommand(code: String, command: String) {
         if (command == "screen_on") requestedChild = true
-        // Matching server timestamps mark Agora using only fields already allowed by Firestore Rules.
-        // Agora captureAudio remains disabled; audio_on is only an internal provider marker.
         FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
             .update(
+                "remoteScreenServerSlot", selectedServerSlot.toLong(),
                 "remoteScreenCommand", command,
                 "remoteScreenCommandAt", FieldValue.serverTimestamp(),
                 "remoteScreenAudioCommand", if (command == "screen_on") "audio_on" else "audio_off",
@@ -166,7 +170,9 @@ class AgoraScreenMirrorViewerActivity : Activity() {
                 "remoteScreenResolutionCommand", "240p",
                 "remoteScreenResolutionCommandAt", FieldValue.serverTimestamp()
             )
-            .addOnFailureListener { showStatus("Perintah ke nmaX gagal dikirim: ${it.localizedMessage ?: "coba lagi"}") }
+            .addOnFailureListener {
+                showStatus("Perintah ke nmaX gagal dikirim: ${it.localizedMessage ?: "coba lagi"}")
+            }
     }
 
     private fun showStatus(message: String) {
@@ -184,23 +190,17 @@ class AgoraScreenMirrorViewerActivity : Activity() {
     }
 
     @Suppress("DEPRECATION")
-    override fun onBackPressed() {
-        endSessionByUser()
-    }
+    override fun onBackPressed() { endSessionByUser() }
 
     override fun onDestroy() {
-        if (!ownsInstance) {
-            super.onDestroy()
-            return
+        activityScope.cancel()
+        if (ownsInstance) {
+            engine?.let { rtc -> try { rtc.leaveChannel() } catch (_: Exception) {} }
+            engine = null
+            try { RtcEngine.destroy() } catch (_: Exception) {}
+            AgoraRtcEngineLease.release("screen_mirror")
+            activeInstance = false
         }
-        // Lifecycle destruction alone must not terminate the Child's live session.
-        engine?.let { rtc ->
-            try { rtc.leaveChannel() } catch (_: Exception) {}
-        }
-        engine = null
-        try { RtcEngine.destroy() } catch (_: Exception) {}
-        AgoraRtcEngineLease.release("screen_mirror")
-        activeInstance = false
         super.onDestroy()
     }
 
