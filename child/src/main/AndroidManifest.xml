@@ -137,9 +137,6 @@
             android:name=".AgoraScreenMirrorConfigActivity"
             android:exported="false" />
         <activity
-            android:name=".AgoraLiveCameraConfigActivity"
-            android:exported="false" />
-        <activity
             android:name=".AgoraLiveCameraActivationActivity"
             android:exported="false"
             android:excludeFromRecents="true"
