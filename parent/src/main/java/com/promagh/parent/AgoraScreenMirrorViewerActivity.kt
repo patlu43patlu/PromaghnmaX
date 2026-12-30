@@ -28,7 +28,6 @@ class AgoraScreenMirrorViewerActivity : Activity() {
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var engine: RtcEngine? = null
     private var pairingCode: String? = null
-    private var selectedServerSlot = 0
     private var requestedChild = false
     private var screenRequestSent = false
     private var ownsInstance = false
@@ -87,7 +86,6 @@ class AgoraScreenMirrorViewerActivity : Activity() {
             try {
                 // Promagh selects the slot. nmaX will later be required to follow this exact slot.
                 val session = AgoraScreenMirrorServerClient.requestToken(code, "parent")
-                selectedServerSlot = session.serverSlot
                 startReceiver(session.appId, session.channel, session.uid, session.token, code)
             } catch (error: Throwable) {
                 showStatus("Token Cermin Agora gagal: ${error.localizedMessage ?: "periksa server"}")
@@ -162,7 +160,6 @@ class AgoraScreenMirrorViewerActivity : Activity() {
         if (command == "screen_on") requestedChild = true
         FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
             .update(
-                "remoteScreenServerSlot", selectedServerSlot.toLong(),
                 "remoteScreenCommand", command,
                 "remoteScreenCommandAt", FieldValue.serverTimestamp(),
                 "remoteScreenAudioCommand", if (command == "screen_on") "audio_on" else "audio_off",
