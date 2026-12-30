@@ -73,7 +73,10 @@ class LiveCameraControls(
 
     fun setEnabled(value: Boolean) {
         enabled = value
-        if (::bar.isInitialized) setTreeEnabled(bar, value)
+        if (::bar.isInitialized) {
+            setTreeEnabled(bar, value)
+            if (bar.childCount > 0) bar.getChildAt(0).isEnabled = true
+        }
     }
 
     fun setZoom(value: String) {
@@ -94,7 +97,7 @@ class LiveCameraControls(
     private fun addIcon(kind: Kind, description: String, action: (View) -> Unit) {
         val icon = VectorIcon(activity, kind).apply {
             contentDescription = description
-            setOnClickListener { if (enabled) action(this) }
+            setOnClickListener { if (enabled || kind == Kind.CLOSE) action(this) }
         }
         bar.addView(icon, lp(0, dp(48), 1f))
     }
