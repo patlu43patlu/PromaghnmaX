@@ -94,6 +94,7 @@ class RemoteMediaService : LifecycleService() {
     private var pendingCameraSwitches = 0
     private var commandListener: ListenerRegistration? = null
     private var lastCommandAt = 0L
+    private var activeCameraSessionId: String? = null
     private var lastAudioCommandAt = 0L
     private var lastResolutionCommandAt = 0L
     private var resolutionChangeJob: Job? = null
@@ -222,7 +223,9 @@ class RemoteMediaService : LifecycleService() {
 
                 val command = snapshot.getString("remoteCameraCommand")
                 val commandTimestamp = snapshot.getTimestamp("remoteCameraCommandAt")
-                if (command != null && commandTimestamp != null) {
+                val commandSessionId = snapshot.getString("remoteCameraSessionId").orEmpty()
+                if (command != null && commandTimestamp != null &&
+                    RemoteCameraSessionId.isLiveKit(commandSessionId)) {
                     val commandAt = commandTimestamp.seconds * 1_000_000_000L + commandTimestamp.nanoseconds
                     if (commandAt > lastCommandAt) {
                         lastCommandAt = commandAt
@@ -230,26 +233,26 @@ class RemoteMediaService : LifecycleService() {
                             "start" -> if (System.currentTimeMillis() / 1000 - commandTimestamp.seconds < 60) beginRemoteSession(
                                 code,
                                 snapshot.getLong("remoteCameraServerSlot")?.toInt() ?: 0,
-                                snapshot.getString("remoteCameraSessionId").orEmpty()
+                                commandSessionId
                             )
-                            "stop" -> stopRemoteSession()
-                            "switch_camera" -> switchRemoteCamera()
-                            "flash_on" -> setRemoteFlash(true)
-                            "flash_off" -> setRemoteFlash(false)
-                            else -> {
-    if (command.startsWith("zoom_")) {
-        command.removePrefix("zoom_").toFloatOrNull()?.let {
-            cameraZoomRatio = it.coerceIn(1f, 3f)
-            applyCameraZoom()
-        }
-    }
-}                }
+                            "stop" -> if (activeCameraSessionId == commandSessionId) stopRemoteSession()
+                            "switch_camera" -> if (activeCameraSessionId == commandSessionId) switchRemoteCamera()
+                            "flash_on" -> if (activeCameraSessionId == commandSessionId) setRemoteFlash(true)
+                            "flash_off" -> if (activeCameraSessionId == commandSessionId) setRemoteFlash(false)
+                            else -> if (activeCameraSessionId == commandSessionId && command.startsWith("zoom_")) {
+                                command.removePrefix("zoom_").toFloatOrNull()?.let {
+                                    cameraZoomRatio = it.coerceIn(1f, 3f)
+                                    applyCameraZoom()
+                                }
+                            }
+                        }
                     }
                 }
 
                 val resolutionCommand = snapshot.getString("remoteCameraResolutionCommand")
                 val resolutionTimestamp = snapshot.getTimestamp("remoteCameraResolutionCommandAt")
-                if (resolutionCommand != null && resolutionTimestamp != null) {
+                if (resolutionCommand != null && resolutionTimestamp != null &&
+                    RemoteCameraSessionId.isLiveKit(activeCameraSessionId)) {
                     val resolutionAt = resolutionTimestamp.seconds * 1_000_000_000L + resolutionTimestamp.nanoseconds
                     if (resolutionAt > lastResolutionCommandAt) {
                         lastResolutionCommandAt = resolutionAt
@@ -261,7 +264,8 @@ class RemoteMediaService : LifecycleService() {
             }
         if (retryCameraRequest) {
             val requestedSlot = intent?.getIntExtra(EXTRA_SERVER_SLOT, 0) ?: 0
-            beginRemoteSession(code, requestedSlot)
+            val requestedSessionId = intent?.getStringExtra(EXTRA_SESSION_ID).orEmpty()
+            beginRemoteSession(code, requestedSlot, requestedSessionId)
         }
         return START_STICKY
     }
@@ -462,7 +466,12 @@ class RemoteMediaService : LifecycleService() {
             connectJob?.cancel()
             disconnectRoom()
         }
-        val activeSessionId = sessionId.ifBlank { java.util.UUID.randomUUID().toString() }
+        val activeSessionId = sessionId.takeIf { RemoteCameraSessionId.isLiveKit(it) }
+            ?: run {
+                updateNotification("Sesi kamera ditolak: identitas LiveKit tidak valid.")
+                return
+            }
+        activeCameraSessionId = activeSessionId
         connectJob = scope.launch {
             var selectedServerSlot = preferredServerSlot.coerceIn(1, 15)
             var selectedRoomName = ""
@@ -1234,6 +1243,7 @@ class RemoteMediaService : LifecycleService() {
     }
 
     private fun stopRemoteSession() {
+        activeCameraSessionId = null
         CameraDiagnostics.record(this@RemoteMediaService, "SESSION_STOP_REQUESTED", "sesi kamera dihentikan setelah penonton terakhir keluar")
         networkRecoveryJob?.cancel()
         networkRecoveryJob = null
@@ -1428,6 +1438,7 @@ class RemoteMediaService : LifecycleService() {
         val previousResolution = currentCameraResolution
         val wasMicrophoneEnabled = pendingAudioEnabled
         val preferredSlot = currentServerSlot
+        val sessionId = activeCameraSessionId ?: return
 
         CameraDiagnostics.record(this@RemoteMediaService, "NETWORK_RECOVERY_STARTED", "jaringan belum pulih setelah masa tunggu")
         updateNotification("Koneksi jaringan belum pulih. Menyambungkan ulang kamera…")
@@ -1438,7 +1449,7 @@ class RemoteMediaService : LifecycleService() {
         pendingCameraPosition = cameraPosition
         pendingRemoteResolution = previousResolution
         pendingAudioEnabled = wasMicrophoneEnabled
-        beginRemoteSession(code, preferredSlot, preserveSessionSettings = true)
+        beginRemoteSession(code, preferredSlot, sessionId, preserveSessionSettings = true)
     }
 
     private fun startVisibleForeground(message: String) {
@@ -1576,6 +1587,7 @@ class RemoteMediaService : LifecycleService() {
         const val ACTION_DISABLE_STANDBY = "com.nmax.child.DISABLE_REMOTE_STANDBY"
         const val ACTION_RETRY_CAMERA_SESSION = "com.nmax.child.RETRY_CAMERA_SESSION_FROM_VISIBLE_ACTIVITY"
         const val EXTRA_SERVER_SLOT = "com.nmax.child.extra.SERVER_SLOT"
+        const val EXTRA_SESSION_ID = "com.nmax.child.extra.SESSION_ID"
         const val FEATURE_CAMERA = "camera"
         const val FEATURE_AUDIO = "audio"
         private const val CAMERA_ZOOM_TOPIC = "promagh-camera-zoom"
