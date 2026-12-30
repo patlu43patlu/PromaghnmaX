@@ -297,10 +297,18 @@ class AgoraLiveCameraService : Service() {
             audioActivationPending = false
             startForegroundCompat("Mikrofon nmaX aktif dan audio dikirim ke Promagh.")
         } catch (error: SecurityException) {
+            try {
+                rtc.updateChannelMediaOptions(ChannelMediaOptions().apply { publishMicrophoneTrack = false })
+                rtc.enableLocalAudio(false)
+            } catch (_: Exception) {}
             audioEnabled = false
             audioActivationPending = true
             startForegroundCompat("Android menolak akses mikrofon. Ketuk notifikasi untuk mengaktifkan ulang audio.")
         } catch (error: Exception) {
+            try {
+                rtc.updateChannelMediaOptions(ChannelMediaOptions().apply { publishMicrophoneTrack = false })
+                rtc.enableLocalAudio(false)
+            } catch (_: Exception) {}
             audioEnabled = false
             audioActivationPending = true
             startForegroundCompat("Gagal mengaktifkan mikrofon: ${error.localizedMessage ?: "kesalahan sistem"}.")
