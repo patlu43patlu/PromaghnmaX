@@ -168,6 +168,21 @@ import java.util.Calendar
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
+internal fun MainActivity.openAgoraLiveCameraViewer() {
+    val code = selectedChildCode
+    if (code.isNullOrBlank()) {
+        toast("Belum ada perangkat nmaX yang terhubung.")
+        return
+    }
+    if (remotePageOpen || remoteMediaPageOpen) {
+        toast("Tutup sesi remote yang sedang terbuka terlebih dahulu.")
+        return
+    }
+    startActivity(Intent(this, AgoraLiveCameraViewerActivity::class.java).apply {
+        putExtra(AgoraLiveCameraViewerActivity.EXTRA_PAIRING_CODE, code)
+    })
+}
+
 internal fun MainActivity.homePage(body: LinearLayout) {
     renderParentHomePage(
         context = this,
@@ -187,6 +202,7 @@ internal fun MainActivity.homePage(body: LinearLayout) {
         onOpenCamera = { openRemoteViewer("camera") },
         onOpenScreen = { openRemoteViewer("screen") },
         onOpenAgoraScreen = { openRemoteViewer("agora_screen") },
+        onOpenAgoraCamera = { openAgoraLiveCameraViewer() },
         onOpenAudio = { remoteAudioSessionController.open() },
         onOpenRemoteMedia = { openRemoteMediaPage() }
     )
