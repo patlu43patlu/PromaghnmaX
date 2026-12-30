@@ -42,6 +42,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
     private var zoomIndex = 0
     private var controlButtons: List<TextView> = emptyList()
     private lateinit var status: TextView
+    private lateinit var audioStatus: TextView
     private lateinit var videoContainer: FrameLayout
     private var remoteSurface: SurfaceView? = null
 
@@ -77,6 +78,15 @@ class AgoraLiveCameraViewerActivity : Activity() {
             setOnClickListener { endSessionByUser() }
         })
         root.addView(header)
+        audioStatus = TextView(this).apply {
+            text = "Audio: mati"
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+            setSingleLine(true)
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(16), dp(4), dp(16), dp(4))
+        }
+        root.addView(audioStatus, LinearLayout.LayoutParams(-1, dp(28)))
         videoContainer = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         root.addView(videoContainer, LinearLayout.LayoutParams(-1, 0, 1f))
         val controls = LinearLayout(this).apply {
@@ -195,6 +205,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
                             engine?.muteAllRemoteAudioStreams(true)
                             audioRequested = false
                             controlButtons.firstOrNull { it.text.toString().startsWith("Audio:") }?.text = "Audio: mati"
+                            audioStatus.text = "Audio: mati • koneksi terputus"
                             showStatus("Kamera nmaX terputus.")
                         }
                     }
@@ -264,11 +275,12 @@ class AgoraLiveCameraViewerActivity : Activity() {
                 audioRequested = enable
                 engine?.muteAllRemoteAudioStreams(!enable)
                 button.text = if (enable) "Audio: diminta" else "Audio: mati"
+                audioStatus.text = if (enable) {
+                    "Audio diminta • menunggu aktivasi mikrofon nmaX"
+                } else {
+                    "Audio diminta mati"
+                }
                 button.isEnabled = true
-                showStatus(
-                    if (enable) "Permintaan audio dikirim. nmaX mungkin perlu interaksi pada perangkatnya untuk mengaktifkan mikrofon."
-                    else "Mikrofon nmaX diminta untuk dimatikan."
-                )
             }
             .addOnFailureListener {
                 button.isEnabled = true
