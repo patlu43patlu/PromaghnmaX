@@ -114,7 +114,32 @@ class AgoraLiveCameraViewerActivity : Activity() {
             zoomIndex = (zoomIndex + 1).coerceAtMost(ZOOM_LEVELS.lastIndex)
             sendCameraCommand(codeOrEmpty(), "zoom_${ZOOM_LEVELS[zoomIndex]}")
         }
-        controlButtons = listOf(switchButton, flashButton, zoomOutButton, zoomInButton)
+        val resolutionButton = TextView(this).apply {
+            text = "Resolusi ▾"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            isEnabled = false
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.argb(170, 42, 48, 58))
+                cornerRadius = dp(18).toFloat()
+            }
+        }
+        resolutionButton.setOnClickListener {
+            val menu = android.widget.PopupMenu(this, resolutionButton)
+            listOf("360p", "540p", "720p").forEach { menu.menu.add(it) }
+            menu.setOnMenuItemClickListener { item ->
+                resolutionButton.text = "${item.title} ▾"
+                sendCameraCommand(codeOrEmpty(), "res_${item.title}")
+                true
+            }
+            menu.show()
+        }
+        videoContainer.addView(resolutionButton, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
+            topMargin = dp(12)
+            marginEnd = dp(12)
+        })
+        controlButtons = listOf(switchButton, flashButton, zoomOutButton, zoomInButton, resolutionButton)
         root.addView(controls)
         status = TextView(this).apply {
             text = "Menyiapkan koneksi Agora…"
@@ -211,7 +236,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
         remoteSurface?.let { videoContainer.removeView(it) }
         val surface = SurfaceView(this)
         remoteSurface = surface
-        videoContainer.addView(surface, FrameLayout.LayoutParams(-1, -1))
+        videoContainer.addView(surface, 0, FrameLayout.LayoutParams(-1, -1))
         engine?.setupRemoteVideo(VideoCanvas(surface, Constants.RENDER_MODE_FIT, uid))
     }
 
