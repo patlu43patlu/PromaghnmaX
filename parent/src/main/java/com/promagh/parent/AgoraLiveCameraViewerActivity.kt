@@ -42,10 +42,12 @@ class AgoraLiveCameraViewerActivity : Activity() {
     private var ownsInstance = false
     private var flashEnabled = false
     private var audioRequested = false
-    private var zoomIndex = 0
-    private var controlButtons: List<TextView> = emptyList()
+    private var isFullscreen = false
     private lateinit var status: TextView
-    private lateinit var audioStatus: TextView
+    private lateinit var headerView: LinearLayout
+    private lateinit var controlsBar: LinearLayout
+    private lateinit var resolutionButton: TextView
+    private lateinit var liveControls: LiveCameraControls
     private lateinit var videoContainer: FrameLayout
     private var remoteSurface: SurfaceView? = null
     private var originalStatusBarColor: Int? = null
@@ -68,24 +70,17 @@ class AgoraLiveCameraViewerActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
         }
-        val header = LinearLayout(this).apply {
+        headerView = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
-        header.addView(TextView(this).apply {
+        headerView.addView(TextView(this).apply {
             text = "Live Camera • Agora"
             textSize = 18f
             setTextColor(Color.WHITE)
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(TextView(this).apply {
-            text = "Tutup"
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            setPadding(dp(16), dp(8), dp(4), dp(8))
-            setOnClickListener { endSessionByUser() }
-        })
-        root.addView(header)
+        root.addView(headerView)
         status = TextView(this).apply {
             text = "Menyiapkan koneksi Agora…"
             textSize = 14f
@@ -93,60 +88,14 @@ class AgoraLiveCameraViewerActivity : Activity() {
             setPadding(dp(16), dp(8), dp(16), dp(8))
         }
         root.addView(status)
-        audioStatus = TextView(this).apply {
-            text = "Audio: mati"
-            textSize = 12f
-            setTextColor(Color.LTGRAY)
-            setSingleLine(true)
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(dp(16), dp(4), dp(16), dp(4))
-        }
-        root.addView(audioStatus, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT))
         videoContainer = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         root.addView(videoContainer, LinearLayout.LayoutParams(-1, 0, 1f))
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(8), dp(8), dp(4))
-        }
-        fun control(label: String, action: () -> Unit): TextView =
-            TextView(this).apply {
-                text = label
-                textSize = 13f
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                isEnabled = false
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(Color.rgb(42, 48, 58))
-                    cornerRadius = dp(10).toFloat()
-                }
-                setOnClickListener { action() }
-                controls.addView(this, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
-                    marginStart = dp(3)
-                    marginEnd = dp(3)
-                })
-            }
-        val switchButton = control("Ganti") { sendCameraCommand(codeOrEmpty(), "switch_camera") }
-        val flashButton = control("Flash") {
-            flashEnabled = !flashEnabled
-            sendCameraCommand(codeOrEmpty(), if (flashEnabled) "flash_on" else "flash_off")
-        }
-        lateinit var audioButton: TextView
-        audioButton = control("Mic OFF") { toggleAudioRequest(audioButton) }
-        val zoomOutButton = control("−") {
-            zoomIndex = (zoomIndex - 1).coerceAtLeast(0)
-            sendCameraCommand(codeOrEmpty(), "zoom_${ZOOM_LEVELS[zoomIndex]}")
-        }
-        val zoomInButton = control("+") {
-            zoomIndex = (zoomIndex + 1).coerceAtMost(ZOOM_LEVELS.lastIndex)
-            sendCameraCommand(codeOrEmpty(), "zoom_${ZOOM_LEVELS[zoomIndex]}")
-        }
-        val resolutionButton = TextView(this).apply {
+        videoContainer = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        root.addView(videoContainer, LinearLayout.LayoutParams(-1, 0, 1f))
+        resolutionButton = TextView(this).apply {
             text = "Resolusi ▾"
             textSize = 13f
             setTextColor(Color.WHITE)
-            isEnabled = false
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(Color.argb(170, 42, 48, 58))
@@ -154,6 +103,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
             }
         }
         resolutionButton.setOnClickListener {
+            if (isFullscreen) return@setOnClickListener
             val menu = android.widget.PopupMenu(this, resolutionButton)
             listOf("360p", "540p", "720p").forEach { menu.menu.add(it) }
             menu.setOnMenuItemClickListener { item ->
@@ -167,8 +117,24 @@ class AgoraLiveCameraViewerActivity : Activity() {
             topMargin = dp(12)
             marginEnd = dp(12)
         })
-        controlButtons = listOf(switchButton, flashButton, audioButton, zoomOutButton, zoomInButton, resolutionButton)
-        root.addView(controls)
+        liveControls = LiveCameraControls(
+            activity = this,
+            onClose = { endSessionByUser() },
+            onZoomSelected = { value -> sendCameraCommand(codeOrEmpty(), "zoom_$value") },
+            onSwitchCamera = { sendCameraCommand(codeOrEmpty(), "switch_camera") },
+            onFullscreen = { setFullscreen(!isFullscreen) },
+            onAudioToggle = { enabled -> requestAudio(enabled) },
+            onFlashToggle = { enabled ->
+                flashEnabled = enabled
+                liveControls.setFlashEnabled(enabled)
+                sendCameraCommand(codeOrEmpty(), if (enabled) "flash_on" else "flash_off")
+            }
+        )
+        controlsBar = liveControls.create()
+        root.addView(controlsBar)
+        videoContainer.setOnClickListener {
+            if (isFullscreen) setFullscreen(false)
+        }
         setContentView(root)
 
         val code = pairingCode
@@ -200,7 +166,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
                     override fun onUserJoined(uid: Int, elapsed: Int) {
                         runOnUiThread {
                             attachRemoteVideo(uid)
-                            controlButtons.forEach { it.isEnabled = true }
+                            liveControls.setEnabled(true)
                             showStatus("Kamera nmaX sedang diterima melalui Agora.")
                         }
                     }
@@ -209,11 +175,10 @@ class AgoraLiveCameraViewerActivity : Activity() {
                         runOnUiThread {
                             remoteSurface?.let { videoContainer.removeView(it) }
                             remoteSurface = null
-                            controlButtons.forEach { it.isEnabled = false }
+                            liveControls.setEnabled(false)
                             engine?.muteAllRemoteAudioStreams(true)
                             audioRequested = false
-                            controlButtons.firstOrNull { it.text.toString().startsWith("Mic ") }?.text = "Mic OFF"
-                            audioStatus.text = "Mic OFF • nmaX terputus"
+                            liveControls.setAudioEnabled(false)
                             showStatus("Kamera nmaX terputus.")
                         }
                     }
@@ -292,11 +257,9 @@ class AgoraLiveCameraViewerActivity : Activity() {
         engine?.setupRemoteVideo(VideoCanvas(surface, Constants.RENDER_MODE_FIT, uid))
     }
 
-    private fun toggleAudioRequest(button: TextView) {
+    private fun requestAudio(enable: Boolean) {
         val code = codeOrEmpty()
         if (sessionId == null) return
-        val enable = !audioRequested
-        button.isEnabled = false
         if (!enable) engine?.muteAllRemoteAudioStreams(true)
         FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
             .update(
@@ -308,17 +271,10 @@ class AgoraLiveCameraViewerActivity : Activity() {
             .addOnSuccessListener {
                 audioRequested = enable
                 engine?.muteAllRemoteAudioStreams(!enable)
-                button.text = if (enable) "Mic ON" else "Mic OFF"
-                audioStatus.text = if (enable) {
-                    "Mic ON diminta • menunggu nmaX"
-                } else {
-                    "Mic OFF diminta"
-                }
-                button.isEnabled = true
+                liveControls.setAudioEnabled(enable)
             }
             .addOnFailureListener {
-                button.isEnabled = true
-                button.text = if (audioRequested) "Mic ON" else "Mic OFF"
+                liveControls.setAudioEnabled(audioRequested)
                 showStatus("Perintah audio gagal dikirim: ${it.localizedMessage ?: "coba lagi"}")
             }
     }
@@ -352,6 +308,34 @@ class AgoraLiveCameraViewerActivity : Activity() {
             .addOnFailureListener {
                 showStatus("Perintah Agora ke nmaX gagal dikirim: ${it.localizedMessage ?: "coba lagi"}")
             }
+    }
+
+
+    private fun setFullscreen(enabled: Boolean) {
+        isFullscreen = enabled
+        headerView.visibility = if (enabled) View.GONE else View.VISIBLE
+        status.visibility = if (enabled) View.GONE else View.VISIBLE
+        controlsBar.visibility = if (enabled) View.GONE else View.VISIBLE
+        resolutionButton.visibility = if (enabled) View.GONE else View.VISIBLE
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = if (enabled) {
+            (View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
+        } else {
+            (window.decorView.systemUiVisibility and
+                View.SYSTEM_UI_FLAG_FULLSCREEN.inv() and
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION.inv() and
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY.inv() and
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN.inv() and
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION.inv() and
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE.inv())
+        }
+        window.statusBarColor = Color.BLACK
+        window.navigationBarColor = Color.BLACK
     }
 
     private fun showStatus(message: String) {
@@ -394,7 +378,6 @@ class AgoraLiveCameraViewerActivity : Activity() {
 
     companion object {
         @Volatile private var activeInstance = false
-        private val ZOOM_LEVELS = listOf("1.0", "1.5", "2.0", "3.0")
         const val EXTRA_PAIRING_CODE = "agora_live_camera_pairing_code"
     }
 }
