@@ -113,6 +113,11 @@ class AgoraLiveCameraService : Service() {
                     }
 
                     override fun onError(err: Int) {
+                        if (err == 101) {
+                            serviceScope.launch {
+                                AgoraLiveCameraTokenClient.reportInvalidCredentials(code, session.serverSlot)
+                            }
+                        }
                         Log.e(TAG, "Agora camera error=$err ${RtcEngine.getErrorDescription(err)}")
                         startForegroundCompat("Agora Live Camera gagal (kode $err).")
                     }
