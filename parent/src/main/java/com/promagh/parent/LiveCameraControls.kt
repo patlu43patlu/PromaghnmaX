@@ -238,7 +238,7 @@ class LiveCameraControls(
                     val beam = Path().apply {
                         moveTo(9f,20f); lineTo(39f,20f); lineTo(33f,29f)
                         lineTo(29f,33f); lineTo(29f,42f)
-                        quadTo(29f,45f,26f,45f; lineTo(22f,45f)
+                        quadTo(29f,45f,26f,45f); lineTo(22f,45f)
                         quadTo(19f,45f,19f,42f); lineTo(19f,33f)
                         lineTo(15f,29f); close()
                     }
