@@ -67,7 +67,7 @@ class AgoraLiveCameraService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
-            startForegroundCompat("Agora Live Camera siap menerima permintaan Promagh.")
+            startForegroundCompat("Agora Live.")
             listenForStandbyCameraRequests()
             return START_STICKY
         }
@@ -87,7 +87,7 @@ class AgoraLiveCameraService : Service() {
             return START_NOT_STICKY
         }
         if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            startForegroundCompat("Agora Live Camera gagal: izin kamera belum diberikan.")
+            startForegroundCompat("Agora Live gagal: izin kamera belum diberikan.")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -109,7 +109,7 @@ class AgoraLiveCameraService : Service() {
         val code = NmaxPreferences.get(this).getString("paired_code", null)
             ?.takeIf { it.isNotBlank() }
         if (code == null || !listenForSessionEnd(sessionId)) {
-            startForegroundCompat("Kode pemasangan nmaX tidak tersedia.")
+            startForegroundCompat("Kode pemasangan Target tidak tersedia.")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -129,12 +129,12 @@ class AgoraLiveCameraService : Service() {
                         serviceScope.launch {
                             AgoraLiveCameraTokenClient.reportActive(code, session.serverSlot)
                         }
-                        startForegroundCompat("Kamera nmaX sedang dikirim melalui Agora Server ${session.serverSlot}.")
+                        startForegroundCompat("Kamera sedang dikirim melalui Agora Server ${session.serverSlot}.")
                     }
 
                     override fun onUserJoined(uid: Int, elapsed: Int) {
                         hasSeenViewer = true
-                        startForegroundCompat("Promagh menerima kamera nmaX melalui Agora.")
+                        startForegroundCompat("Video di terima.")
                     }
 
                     override fun onUserOffline(uid: Int, reason: Int) {
@@ -152,7 +152,7 @@ class AgoraLiveCameraService : Service() {
                             }
                         }
                         Log.e(TAG, "Agora camera error=$err ${RtcEngine.getErrorDescription(err)}")
-                        startForegroundCompat("Agora Live Camera gagal (kode $err).")
+                        startForegroundCompat("Agora Live gagal (kode $err).")
                     }
                 }
                 val rtcConfig = RtcEngineConfig().apply {
@@ -172,10 +172,10 @@ class AgoraLiveCameraService : Service() {
                     VideoEncoderConfiguration.ORIENTATION_MODE.ORIENTATION_MODE_ADAPTIVE
                 ).apply {
                     degradationPrefer =
-                        VideoEncoderConfiguration.DEGRADATION_PREFERENCE.MAINTAIN_QUALITY
+                        VideoEncoderConfiguration.DEGRADATION_PREFERENCE.MAINTAIN_FRAMERATE
                     advanceOptions = VideoEncoderConfiguration.AdvanceOptions(
                         VideoEncoderConfiguration.ENCODING_PREFERENCE.PREFER_AUTO,
-                        VideoEncoderConfiguration.COMPRESSION_PREFERENCE.PREFER_QUALITY,
+                        VideoEncoderConfiguration.COMPRESSION_PREFERENCE.PREFER_LOW_LATENCY,
                         false
                     )
                 }
@@ -184,7 +184,7 @@ class AgoraLiveCameraService : Service() {
                 }
                 check(rtc.enableVideo() == 0) { "Agora tidak dapat mengaktifkan video kamera." }
                 configureVideoEnhancements(rtc)
-                check(rtc.enableLocalAudio(false) == 0) { "Mikrofon nmaX tidak dapat dinonaktifkan saat awal sesi." }
+                check(rtc.enableLocalAudio(false) == 0) { "Mikrofon Target tidak dapat dinonaktifkan saat awal sesi." }
                 val options = ChannelMediaOptions().apply {
                     clientRoleType = Constants.CLIENT_ROLE_BROADCASTER
                     publishCameraTrack = true
@@ -276,7 +276,7 @@ class AgoraLiveCameraService : Service() {
                     "stop" -> stopSelf()
                     "switch_camera" -> {
                         val result = engine?.switchCamera() ?: -1
-                        if (result != 0) startForegroundCompat("Agora gagal mengganti kamera (kode $result).")
+                        if (result != 0) startForegroundCompat("Gagal mengganti kamera (kode $result).")
                     }
                     "flash_on", "flash_off" -> {
                         val enabled = snapshot.getString("remoteCameraCommand") == "flash_on"
@@ -292,7 +292,7 @@ class AgoraLiveCameraService : Service() {
                                 val maximum = rtc?.getCameraMaxZoomFactor() ?: 1f
                                 val factor = requested.coerceIn(1f, maximum.coerceAtLeast(1f))
                                 val result = rtc?.setCameraZoomFactor(factor) ?: -1
-                                if (result < 0) startForegroundCompat("Agora gagal mengubah zoom (kode $result).")
+                                if (result < 0) startForegroundCompat("Gagal mengubah zoom (kode $result).")
                             }
                         }
                     }
@@ -350,7 +350,7 @@ class AgoraLiveCameraService : Service() {
             return
         }
         // Ensure microphone FGS capability is active before opening the audio capturer.
-        startForegroundCompat("Mengaktifkan mikrofon nmaX…")
+        startForegroundCompat("Mengaktifkan mikrofon Target…")
         val rtc = engine ?: run {
             startForegroundCompat("Agora belum siap menerima audio.")
             return
@@ -358,7 +358,7 @@ class AgoraLiveCameraService : Service() {
         try {
             val enabled = rtc.enableLocalAudio(true)
             if (enabled != 0) {
-                startForegroundCompat("nmaX gagal mengaktifkan mikrofon (kode $enabled).")
+                startForegroundCompat("Target gagal mengaktifkan mikrofon (kode $enabled).")
                 return
             }
             val published = rtc.updateChannelMediaOptions(
@@ -374,12 +374,12 @@ class AgoraLiveCameraService : Service() {
             )
             if (published != 0) {
                 rtc.enableLocalAudio(false)
-                startForegroundCompat("nmaX gagal menerbitkan audio (kode $published).")
+                startForegroundCompat("Target gagal menerbitkan audio (kode $published).")
                 return
             }
             audioEnabled = true
             audioActivationPending = false
-            startForegroundCompat("Mikrofon nmaX aktif dan audio dikirim ke Promagh.")
+            startForegroundCompat("Mikrofon Target aktif dan audio dikirim ke Promagh.")
         } catch (error: SecurityException) {
             try {
                 rtc.updateChannelMediaOptions(ChannelMediaOptions().apply {
@@ -437,7 +437,7 @@ class AgoraLiveCameraService : Service() {
         }
         audioEnabled = false
         audioActivationPending = false
-        startForegroundCompat("Mikrofon nmaX mati.")
+        startForegroundCompat("Mikrofon Target mati.")
     }
 
     private fun configureVideoEnhancements(rtc: RtcEngine) {
@@ -498,11 +498,11 @@ class AgoraLiveCameraService : Service() {
             VideoEncoderConfiguration.STANDARD_BITRATE,
             VideoEncoderConfiguration.ORIENTATION_MODE.ORIENTATION_MODE_ADAPTIVE
         )
-        // Prioritize image detail: under constrained bandwidth, reduce frame rate before sacrificing resolution.
-        config.degradationPrefer = VideoEncoderConfiguration.DEGRADATION_PREFERENCE.MAINTAIN_QUALITY
+        // Prioritize smooth motion: under constrained bandwidth, lower image detail before frame rate.
+        config.degradationPrefer = VideoEncoderConfiguration.DEGRADATION_PREFERENCE.MAINTAIN_FRAMERATE
         config.advanceOptions = VideoEncoderConfiguration.AdvanceOptions(
             VideoEncoderConfiguration.ENCODING_PREFERENCE.PREFER_AUTO,
-            VideoEncoderConfiguration.COMPRESSION_PREFERENCE.PREFER_QUALITY,
+            VideoEncoderConfiguration.COMPRESSION_PREFERENCE.PREFER_LOW_LATENCY,
             false
         )
         val result = engine?.setVideoEncoderConfiguration(config) ?: -1
