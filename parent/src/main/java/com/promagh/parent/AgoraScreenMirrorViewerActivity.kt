@@ -29,7 +29,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/** Dedicated audience-only Agora Screen Mirror receiver. */
+/** Dedicated Agora Screen Mirror receiver; Parent publishes no media tracks. */
 class AgoraScreenMirrorViewerActivity : Activity() {
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var engine: RtcEngine? = null
@@ -91,7 +91,7 @@ class AgoraScreenMirrorViewerActivity : Activity() {
             textSize = 13f
             setTextColor(Color.LTGRAY)
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        listOf("360p", "540p", "720p").forEach { resolution ->
+        listOf("360p", "480p", "720p").forEach { resolution ->
             val option = TextView(this).apply {
                 text = resolution
                 textSize = 13f
