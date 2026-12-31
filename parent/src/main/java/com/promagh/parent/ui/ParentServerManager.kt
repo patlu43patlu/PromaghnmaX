@@ -84,6 +84,7 @@ internal class ParentServerManager(
     private var agoraAppIdViews: Map<Int, TextView> = emptyMap()
     private var screenMirrorStatusViews: Map<Int, TextView> = emptyMap()
     private var screenMirrorAppIdViews: Map<Int, TextView> = emptyMap()
+    private var configuredScreenMirrorSlots: Set<Int> = emptySet()
     private val screenMirrorRefreshRunnable = object : Runnable {
         override fun run() {
             if (!isPageOpen() || selectedTab != "screen_mirror") return
@@ -91,6 +92,9 @@ internal class ParentServerManager(
             scope.launch {
                 try {
                     val statuses = AgoraScreenMirrorServerClient.getStatuses().associateBy { it.slot }
+                    configuredScreenMirrorSlots = statuses.values
+                        .filter { it.configured && it.status == "ready" }
+                        .map { it.slot }.toSet()
                     screenMirrorStatusViews.forEach { (slot, view) ->
                         val item = statuses[slot]
                         screenMirrorAppIdViews[slot]?.text =
@@ -649,6 +653,14 @@ internal class ParentServerManager(
         val host = context as? MainActivity
         if (host == null) {
             toast("Halaman Cermin Agora hanya dapat dibuka dari Promagh.")
+            return
+        }
+        if (slot > 0 && slot !in configuredScreenMirrorSlots) {
+            toast("Slot Cermin Agora $slot belum memiliki konfigurasi yang valid.")
+            return
+        }
+        if (slot == 0 && configuredScreenMirrorSlots.isEmpty()) {
+            toast("Belum ada slot Cermin Agora dengan konfigurasi yang valid.")
             return
         }
         val code = host.selectedChildCode
