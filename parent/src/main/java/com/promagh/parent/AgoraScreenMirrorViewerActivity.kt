@@ -4,7 +4,10 @@ import android.app.Activity
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.SurfaceView
+import android.view.View
+import android.os.SystemClock
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -38,6 +41,12 @@ class AgoraScreenMirrorViewerActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var videoContainer: FrameLayout
     private var remoteSurface: SurfaceView? = null
+    private var touchOverlay: View? = null
+    private var remoteFrameWidth = 0
+    private var remoteFrameHeight = 0
+    private var touchDownX = 0f
+    private var touchDownY = 0f
+    private var touchDownAt = 0L
     private var selectedResolution = "720p"
     private val resolutionButtons = linkedMapOf<String, TextView>()
 
@@ -110,6 +119,24 @@ class AgoraScreenMirrorViewerActivity : Activity() {
         }
         root.addView(resolutionRow)
         updateResolutionButtons()
+        val navigationRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+        }
+        listOf("back" to "Kembali", "home" to "Beranda", "recent" to "Aplikasi")
+            .forEach { (command, label) ->
+                navigationRow.addView(TextView(this).apply {
+                    text = label
+                    textSize = 13f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    setBackgroundColor(Color.rgb(38, 38, 38))
+                    setPadding(dp(18), dp(10), dp(18), dp(10))
+                    setOnClickListener { sendTouchCommand(command) }
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4); marginEnd = dp(4) })
+            }
+        root.addView(navigationRow)
         videoContainer = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         root.addView(videoContainer, LinearLayout.LayoutParams(-1, 0, 1f))
         status = TextView(this).apply {
@@ -157,10 +184,21 @@ class AgoraScreenMirrorViewerActivity : Activity() {
                         showStatus("Layar nmaX sedang diterima.")
                     }
                 }
+                override fun onFirstRemoteVideoFrame(uid: Int, width: Int, height: Int, elapsed: Int) {
+                    runOnUiThread {
+                        remoteFrameWidth = width.coerceAtLeast(1)
+                        remoteFrameHeight = height.coerceAtLeast(1)
+                        showStatus("Layar nmaX siap. Sentuh atau geser untuk mengendalikan perangkat.")
+                    }
+                }
                 override fun onUserOffline(uid: Int, reason: Int) {
                     runOnUiThread {
                         remoteSurface?.let { videoContainer.removeView(it) }
                         remoteSurface = null
+                        touchOverlay?.let { videoContainer.removeView(it) }
+                        touchOverlay = null
+                        remoteFrameWidth = 0
+                        remoteFrameHeight = 0
                         showStatus("Perangkat nmaX terputus.")
                     }
                 }
@@ -195,10 +233,83 @@ class AgoraScreenMirrorViewerActivity : Activity() {
 
     private fun attachRemoteVideo(uid: Int) {
         remoteSurface?.let { videoContainer.removeView(it) }
+        touchOverlay?.let { videoContainer.removeView(it) }
         val surface = SurfaceView(this)
         remoteSurface = surface
         videoContainer.addView(surface, FrameLayout.LayoutParams(-1, -1))
+        val overlay = View(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            isClickable = true
+            setOnTouchListener { _, event -> handleRemoteTouch(event) }
+        }
+        touchOverlay = overlay
+        videoContainer.addView(overlay, FrameLayout.LayoutParams(-1, -1))
         engine?.setupRemoteVideo(VideoCanvas(surface, Constants.RENDER_MODE_FIT, uid))
+    }
+
+    private fun handleRemoteTouch(event: MotionEvent): Boolean {
+        if (!requestedChild || !screenRequestSent || remoteFrameWidth <= 0 || remoteFrameHeight <= 0) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (event.pointerCount != 1) return false
+                touchDownX = event.x
+                touchDownY = event.y
+                touchDownAt = SystemClock.uptimeMillis()
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (event.pointerCount != 1) return true
+                val overlay = touchOverlay ?: return true
+                val sourceWidth = remoteFrameWidth.toFloat()
+                val sourceHeight = remoteFrameHeight.toFloat()
+                val scale = minOf(overlay.width / sourceWidth, overlay.height / sourceHeight)
+                if (scale <= 0f) return true
+                val contentWidth = sourceWidth * scale
+                val contentHeight = sourceHeight * scale
+                val offsetX = (overlay.width - contentWidth) / 2f
+                val offsetY = (overlay.height - contentHeight) / 2f
+                fun normalized(x: Float, y: Float): Pair<Int, Int>? {
+                    if (x < offsetX || y < offsetY || x > offsetX + contentWidth || y > offsetY + contentHeight) return null
+                    val nx = (((x - offsetX) / contentWidth) * 10_000f).toInt().coerceIn(0, 10_000)
+                    val ny = (((y - offsetY) / contentHeight) * 10_000f).toInt().coerceIn(0, 10_000)
+                    return nx to ny
+                }
+                val start = normalized(touchDownX, touchDownY) ?: return true
+                val end = normalized(event.x, event.y) ?: return true
+                val distance = kotlin.math.hypot(event.x - touchDownX, event.y - touchDownY)
+                val command = if (distance <= dp(18)) "tap" else "swipe"
+                val duration = (SystemClock.uptimeMillis() - touchDownAt).coerceIn(80L, 900L).toInt()
+                sendTouchCommand(command, start.first, start.second, end.first, end.second, duration)
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> return true
+            else -> return true
+        }
+    }
+
+    private fun sendTouchCommand(
+        command: String,
+        startX: Int = 5_000,
+        startY: Int = 5_000,
+        endX: Int = startX,
+        endY: Int = startY,
+        durationMs: Int = 180
+    ) {
+        val code = pairingCode?.takeIf { it.isNotBlank() } ?: return
+        if (!requestedChild || !screenRequestSent || command !in setOf("tap", "swipe", "back", "home", "recent")) return
+        FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
+            .update(
+                "remoteTouchCommand", command,
+                "remoteTouchStartX", startX.coerceIn(0, 10_000),
+                "remoteTouchStartY", startY.coerceIn(0, 10_000),
+                "remoteTouchEndX", endX.coerceIn(0, 10_000),
+                "remoteTouchEndY", endY.coerceIn(0, 10_000),
+                "remoteTouchDurationMs", durationMs.coerceIn(80, 900),
+                "remoteTouchCommandAt", FieldValue.serverTimestamp()
+            )
+            .addOnFailureListener { error ->
+                showStatus("Perintah sentuh gagal dikirim: ${error.localizedMessage ?: "coba lagi"}")
+            }
     }
 
     private fun sendScreenCommand(code: String, command: String, onSuccess: (() -> Unit)? = null) {
