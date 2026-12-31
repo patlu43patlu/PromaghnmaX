@@ -8,6 +8,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import android.content.SharedPreferences
 
 /**
  * Executes explicit Parent touch gestures only while the user has enabled this
@@ -18,6 +19,8 @@ import com.google.firebase.firestore.ListenerRegistration
  */
 class RemoteTouchAccessibilityService : AccessibilityService() {
     private var listener: ListenerRegistration? = null
+    private var pairingPreferences: SharedPreferences? = null
+    private var pairingPreferenceListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     private var lastCommandAt = 0L
     private var hasInitialTouchSnapshot = false
     private var lastYouTubeSkipClickAt = 0L
@@ -27,9 +30,28 @@ class RemoteTouchAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         appBlocker.ensureListening()
-        val code = NmaxPreferences.get(this)
-            .getString("paired_code", null) ?: return
+        val preferences = NmaxPreferences.get(this)
+        pairingPreferences = preferences
+        pairingPreferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "paired_code") attachPairingListener()
+        }
+        preferences.registerOnSharedPreferenceChangeListener(pairingPreferenceListener)
+        attachPairingListener()
+    }
+
+    /**
+     * Pairing can happen after Accessibility was enabled. Rebind the Firestore
+     * listener whenever the stored pairing code changes, without replaying an
+     * old command from the newly selected device.
+     */
+    private fun attachPairingListener() {
         listener?.remove()
+        listener = null
+        hasInitialTouchSnapshot = false
+        lastCommandAt = 0L
+        val code = pairingPreferences?.getString("paired_code", null)
+            ?.takeIf { it.isNotBlank() } ?: return
+
         listener = FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
@@ -377,6 +399,9 @@ class RemoteTouchAccessibilityService : AccessibilityService() {
         appBlocker.stop()
         listener?.remove()
         listener = null
+        pairingPreferenceListener?.let { pairingPreferences?.unregisterOnSharedPreferenceChangeListener(it) }
+        pairingPreferenceListener = null
+        pairingPreferences = null
         super.onDestroy()
     }
 
