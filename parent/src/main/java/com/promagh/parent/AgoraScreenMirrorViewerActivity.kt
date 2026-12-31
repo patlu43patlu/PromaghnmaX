@@ -88,8 +88,16 @@ class AgoraScreenMirrorViewerActivity : Activity() {
                     selectedResolution = resolution
                     updateResolutionButtons()
                     if (screenRequestSent) {
-                        sendScreenCommand(pairingCode.orEmpty(), "screen_on")
-                        showStatus("Resolusi diubah ke $resolution. nmaX akan menerapkannya pada sesi berikutnya.")
+                        FirebaseFirestore.getInstance().collection("pairingCodes")
+                            .document(pairingCode.orEmpty())
+                            .update(
+                                "remoteScreenResolutionCommand", resolution,
+                                "remoteScreenResolutionCommandAt", FieldValue.serverTimestamp()
+                            )
+                            .addOnFailureListener {
+                                showStatus("Gagal mengubah resolusi: ${it.localizedMessage ?: "coba lagi"}")
+                            }
+                        showStatus("Mengubah resolusi ke $resolution…")
                     }
                 }
             }
