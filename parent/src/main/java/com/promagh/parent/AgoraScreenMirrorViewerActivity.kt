@@ -276,7 +276,7 @@ class AgoraScreenMirrorViewerActivity : Activity() {
                 }
                 val start = normalized(touchDownX, touchDownY) ?: return true
                 val end = normalized(event.x, event.y) ?: return true
-                val distance = kotlin.math.hypot(event.x - touchDownX, event.y - touchDownY)
+                val distance = kotlin.math.hypot((event.x - touchDownX).toDouble(), (event.y - touchDownY).toDouble())
                 val command = if (distance <= dp(18)) "tap" else "swipe"
                 val duration = (SystemClock.uptimeMillis() - touchDownAt).coerceIn(80L, 900L).toInt()
                 sendTouchCommand(command, start.first, start.second, end.first, end.second, duration)
