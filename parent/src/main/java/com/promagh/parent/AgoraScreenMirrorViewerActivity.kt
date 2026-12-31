@@ -20,7 +20,10 @@ import io.agora.rtc2.video.VideoCanvas
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** Dedicated audience-only Agora Screen Mirror receiver. */
@@ -30,6 +33,7 @@ class AgoraScreenMirrorViewerActivity : Activity() {
     private var pairingCode: String? = null
     private var requestedChild = false
     private var screenRequestSent = false
+    private var parentHeartbeatJob: Job? = null
     private var ownsInstance = false
     private lateinit var status: TextView
     private lateinit var videoContainer: FrameLayout
@@ -144,6 +148,7 @@ class AgoraScreenMirrorViewerActivity : Activity() {
                             screenRequestSent = true
                             requestedChild = true
                             sendScreenCommand(code, "screen_on")
+                            startParentHeartbeat(code)
                         }
                     }
                 }
@@ -199,6 +204,7 @@ class AgoraScreenMirrorViewerActivity : Activity() {
 
     private fun sendScreenCommand(code: String, command: String) {
         if (command == "screen_on") requestedChild = true
+        else parentHeartbeatJob?.cancel()
         FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
             .update(
                 "remoteScreenCommand", command,
@@ -211,6 +217,21 @@ class AgoraScreenMirrorViewerActivity : Activity() {
             .addOnFailureListener {
                 showStatus("Perintah ke nmaX gagal dikirim: ${it.localizedMessage ?: "coba lagi"}")
             }
+    }
+
+    private fun startParentHeartbeat(code: String) {
+        parentHeartbeatJob?.cancel()
+        parentHeartbeatJob = activityScope.launch {
+            while (isActive) {
+                delay(20_000)
+                if (!requestedChild || isFinishing || isDestroyed) break
+                FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
+                    .update(
+                        "remoteScreenResolutionCommand", selectedResolution,
+                        "remoteScreenResolutionCommandAt", FieldValue.serverTimestamp()
+                    )
+            }
+        }
     }
 
     private fun updateResolutionButtons() {
@@ -245,6 +266,7 @@ class AgoraScreenMirrorViewerActivity : Activity() {
             requestedChild = false
             pairingCode?.takeIf { it.isNotBlank() }?.let { sendScreenCommand(it, "screen_off") }
         }
+        parentHeartbeatJob?.cancel()
         activityScope.cancel()
         if (ownsInstance) {
             engine?.let { rtc -> try { rtc.leaveChannel() } catch (_: Exception) {} }
