@@ -1030,7 +1030,7 @@ class RemoteMediaService : LifecycleService() {
         adaptiveExposureCamera = camera
         // A republished track (resolution change) keeps the requested zoom.
         applyCameraZoom()
-        camera?.let { applyMinimumFrameRate(it) }
+        // camera?.let { applyMinimumFrameRate(it) }
 
         if (!exposureSupported || camera == null || exposureRange == null) return
 
