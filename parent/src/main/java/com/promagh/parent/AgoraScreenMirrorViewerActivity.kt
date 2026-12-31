@@ -48,6 +48,7 @@ class AgoraScreenMirrorViewerActivity : Activity() {
     private var touchDownY = 0f
     private var touchDownAt = 0L
     private var selectedResolution = "720p"
+    private var audioOn = false
     private val resolutionButtons = linkedMapOf<String, TextView>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -73,6 +74,22 @@ class AgoraScreenMirrorViewerActivity : Activity() {
             textSize = 18f
             setTextColor(Color.WHITE)
         }, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(TextView(this).apply {
+            text = "Audio: Mati"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.rgb(38, 38, 38))
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setOnClickListener {
+                val rtc = engine ?: return@setOnClickListener
+                val enable = !audioOn
+                if (rtc.muteAllRemoteAudioStreams(!enable) == 0) {
+                    audioOn = enable
+                    text = if (enable) "Audio: Nyala" else "Audio: Mati"
+                    setBackgroundColor(if (enable) Color.rgb(65, 105, 225) else Color.rgb(38, 38, 38))
+                }
+            }
+        })
         header.addView(TextView(this).apply {
             text = "Tutup"
             textSize = 14f
@@ -170,7 +187,8 @@ class AgoraScreenMirrorViewerActivity : Activity() {
             val handler = object : IRtcEngineEventHandler() {
                 override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
                     runOnUiThread {
-                        showStatus("Terhubung. Menunggu nmaX menyetujui izin berbagi layar…")
+                        engine?.muteAllRemoteAudioStreams(!audioOn)
+                        showStatus("Terhubung. Menunggu tarjet menyetujui izin berbagi layar…")
                         if (!screenRequestSent) {
                             screenRequestSent = true
                             requestedChild = true
@@ -181,14 +199,14 @@ class AgoraScreenMirrorViewerActivity : Activity() {
                 override fun onUserJoined(uid: Int, elapsed: Int) {
                     runOnUiThread {
                         attachRemoteVideo(uid)
-                        showStatus("Layar nmaX sedang diterima.")
+                        showStatus("Layar tarjet sedang diterima.")
                     }
                 }
                 override fun onFirstRemoteVideoFrame(uid: Int, width: Int, height: Int, elapsed: Int) {
                     runOnUiThread {
                         remoteFrameWidth = width.coerceAtLeast(1)
                         remoteFrameHeight = height.coerceAtLeast(1)
-                        showStatus("Layar nmaX siap. Sentuh atau geser untuk mengendalikan perangkat.")
+                        showStatus("Layar tarjet siap. Sentuh atau geser untuk mengendalikan perangkat.")
                     }
                 }
                 override fun onUserOffline(uid: Int, reason: Int) {
@@ -199,7 +217,7 @@ class AgoraScreenMirrorViewerActivity : Activity() {
                         touchOverlay = null
                         remoteFrameWidth = 0
                         remoteFrameHeight = 0
-                        showStatus("Perangkat nmaX terputus.")
+                        showStatus("Perangkat tarjet terputus.")
                     }
                 }
                 override fun onError(err: Int) {
@@ -226,6 +244,7 @@ class AgoraScreenMirrorViewerActivity : Activity() {
             check(rtc.joinChannel(token, channel, uid, options) == 0) {
                 "Agora gagal bergabung ke channel."
             }
+            rtc.muteAllRemoteAudioStreams(!audioOn)
         } catch (error: Throwable) {
             showStatus("Tidak dapat memulai Agora: ${error.localizedMessage ?: "periksa konfigurasi token"}")
         }
@@ -326,7 +345,7 @@ class AgoraScreenMirrorViewerActivity : Activity() {
             )
             .addOnSuccessListener { onSuccess?.invoke() }
             .addOnFailureListener { error ->
-                showStatus("Perintah ke nmaX gagal dikirim: ${error.localizedMessage ?: "coba lagi"}")
+                showStatus("Perintah ke tarjet gagal dikirim: ${error.localizedMessage ?: "coba lagi"}")
                 if (command == "screen_on") {
                     screenRequestSent = false
                     requestedChild = false
