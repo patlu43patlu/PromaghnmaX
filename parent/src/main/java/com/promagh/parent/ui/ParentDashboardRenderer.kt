@@ -6,7 +6,7 @@ import android.view.View
 import android.view.animation.AnimationUtils
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import com.promagh.parent.animation.BantengMatiSwipeRefreshLayout
+import com.promagh.parent.animation.PullToRefreshLayout
 
 /** Renders the Parent dashboard shell; business state remains owned by MainActivity. */
 internal class ParentDashboardRenderer(
@@ -55,15 +55,8 @@ internal class ParentDashboardRenderer(
         }
         scroll.addView(body)
         if (tab == 0) {
-            val refresh = BantengMatiSwipeRefreshLayout(activity).apply {
-                setProgressViewOffset(false, dp(2), dp(46))
-                setDistanceToTriggerSync(dp(72))
-                setProgressBackgroundColorSchemeColor(Color.TRANSPARENT)
-                setColorSchemeColors(Color.TRANSPARENT)
-                setOnRefreshListener {
-                    refreshSelectedChildStatus()
-                    isRefreshing = false
-                }
+            val refresh = PullToRefreshLayout(activity).apply {
+                onRefresh = { refreshSelectedChildStatus() }
             }
             refresh.addView(scroll)
             root.addView(refresh, LinearLayout.LayoutParams(-1, 0, 1f))
