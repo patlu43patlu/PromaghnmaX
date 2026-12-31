@@ -17,6 +17,7 @@ import android.os.Looper
 class ProjectionConsentActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val requestCode = 5106
+    private val audioPermissionRequestCode = 5107
     private var finished = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -28,6 +29,17 @@ class ProjectionConsentActivity : Activity() {
         get() = intent.getStringExtra(EXTRA_PROVIDER) ?: PROVIDER_LIVEKIT
 
     private fun beginConsentFlow() {
+        // Internal playback capture requires Android 10+ and the RECORD_AUDIO
+        // runtime permission. If declined, continue with screen video only.
+        if (provider == PROVIDER_AGORA && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), audioPermissionRequestCode)
+            return
+        }
+        continueConsentFlow()
+    }
+
+    private fun continueConsentFlow() {
         // Preserve LiveKit's existing projection reuse. Agora is a separate
         // transport and always obtains a fresh MediaProjection consent.
         if (provider == PROVIDER_LIVEKIT &&
@@ -78,6 +90,15 @@ class ProjectionConsentActivity : Activity() {
             startActivityForResult(manager.createScreenCaptureIntent(), requestCode)
         } catch (_: Exception) {
             finishQuietly()
+        }
+    }
+
+    @Deprecated("Deprecated Android permission result API retained for compatibility.")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == audioPermissionRequestCode) {
+            // Video sharing remains available even when the user declines audio.
+            continueConsentFlow()
         }
     }
 
