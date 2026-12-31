@@ -128,11 +128,18 @@ class AgoraScreenMirrorService : Service() {
                 engine = rtc
                 rtc.enableVideo()
 
+                check(rtc.setAudioScenario(Constants.AUDIO_SCENARIO_GAME_STREAMING) == 0) {
+                    "Agora tidak dapat mengatur skenario audio sistem."
+                }
+                rtc.enableAudio()
                 val capture = createCaptureParameters(captureWidth)
                 check(rtc.setExternalMediaProjection(mediaProjection) == 0) {
                     "Agora tidak dapat memakai izin MediaProjection Android."
                 }
                 check(rtc.startScreenCapture(capture) == 0) { "Agora tidak dapat memulai screen capture." }
+                // Re-read after capture starts so a resolution command received during
+                // engine initialization is not lost by the Firestore listener.
+                syncLatestResolution(code)
 
                 val options = ChannelMediaOptions().apply {
                     clientRoleType = Constants.CLIENT_ROLE_BROADCASTER
@@ -171,8 +178,10 @@ class AgoraScreenMirrorService : Service() {
                 val resolution = snapshot.getString("remoteScreenResolutionCommand")
                     ?.takeIf { it in setOf("360p", "540p", "720p") } ?: return@addSnapshotListener
                 if (resolutionAtMs > lastResolutionCommandAtMs && resolution != lastAppliedResolution) {
-                    lastResolutionCommandAtMs = resolutionAtMs
+                    // Do not consume the command until the Agora capture engine is ready
+                    // and confirms that the new parameters were accepted.
                     if (applyScreenCaptureResolution(resolution)) {
+                        lastResolutionCommandAtMs = resolutionAtMs
                         lastAppliedResolution = resolution
                         startForegroundCompat("Resolusi layar diubah ke $resolution.")
                     }
@@ -197,6 +206,25 @@ class AgoraScreenMirrorService : Service() {
             }
         }
 
+    private suspend fun syncLatestResolution(code: String) {
+        try {
+            val snapshot = FirebaseFirestore.getInstance().collection("pairingCodes")
+                .document(code).get().await()
+            val resolutionAtMs = snapshot.getTimestamp("remoteScreenResolutionCommandAt")
+                ?.toDate()?.time ?: return
+            val resolution = snapshot.getString("remoteScreenResolutionCommand")
+                ?.takeIf { it in setOf("360p", "540p", "720p") } ?: return
+            if (resolutionAtMs > lastResolutionCommandAtMs && resolution != lastAppliedResolution) {
+                if (applyScreenCaptureResolution(resolution)) {
+                    lastResolutionCommandAtMs = resolutionAtMs
+                    lastAppliedResolution = resolution
+                }
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "Unable to sync latest screen resolution command", error)
+        }
+    }
+
     private fun applyScreenCaptureResolution(resolution: String): Boolean {
         val width = when (resolution) {
             "360p" -> 360
@@ -206,8 +234,9 @@ class AgoraScreenMirrorService : Service() {
         }
         val rtc = engine ?: return false
         return try {
-            rtc.stopScreenCapture()
-            rtc.startScreenCapture(createCaptureParameters(width)) == 0
+            // Agora 4.x exposes an in-place update API. This keeps the existing
+            // MediaProjection session alive instead of stopping and restarting it.
+            rtc.updateScreenCaptureParameters(createCaptureParameters(width)) == 0
         } catch (error: Exception) {
             Log.e(TAG, "Unable to change screen capture resolution", error)
             false
