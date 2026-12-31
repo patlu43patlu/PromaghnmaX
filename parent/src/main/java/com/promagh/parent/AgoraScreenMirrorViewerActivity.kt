@@ -176,7 +176,7 @@ class AgoraScreenMirrorViewerActivity : Activity() {
             val options = ChannelMediaOptions().apply {
                 clientRoleType = Constants.CLIENT_ROLE_AUDIENCE
                 autoSubscribeVideo = true
-                autoSubscribeAudio = false
+                autoSubscribeAudio = true
                 publishCameraTrack = false
                 publishMicrophoneTrack = false
                 publishScreenCaptureVideo = false
