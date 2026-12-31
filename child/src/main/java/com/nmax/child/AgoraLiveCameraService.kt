@@ -38,6 +38,9 @@ class AgoraLiveCameraService : Service() {
     private var isStarting = false
     private var engine: RtcEngine? = null
     private var commandListener: ListenerRegistration? = null
+    private var standbyCommandListener: ListenerRegistration? = null
+    private var hasInitialStandbySnapshot = false
+    private var lastStandbyCommandAt = 0L
     private var activeSessionId: String? = null
     private var ownsAgoraEngineLease = false
     private var hasSeenViewer = false
@@ -55,6 +58,18 @@ class AgoraLiveCameraService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_PREPARE_STANDBY) {
+            val prefs = NmaxPreferences.get(this)
+            if (!prefs.getBoolean("remote_standby_enabled", false) ||
+                prefs.getBoolean("remote_standby_disabled_by_user", false) ||
+                checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            startForegroundCompat("Agora Live Camera siap menerima permintaan Promagh.")
+            listenForStandbyCameraRequests()
+            return START_STICKY
+        }
         if (intent?.action == ACTION_ENABLE_AUDIO) {
             enableAudio()
             return START_NOT_STICKY
@@ -188,6 +203,51 @@ class AgoraLiveCameraService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    /**
+     * Keep Agora's camera foreground service alive during user-enabled standby.
+     * The Firestore listener receives Parent's start command even while nmaX's
+     * screen is locked; camera capture begins inside this already-running FGS.
+     */
+    private fun listenForStandbyCameraRequests() {
+        val code = NmaxPreferences.get(this).getString("paired_code", null)
+            ?.takeIf { it.isNotBlank() } ?: return
+        standbyCommandListener?.remove()
+        hasInitialStandbySnapshot = false
+        lastStandbyCommandAt = 0L
+        standbyCommandListener = FirebaseFirestore.getInstance()
+            .collection("pairingCodes").document(code)
+            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+                if (error != null || snapshot == null || !snapshot.exists() || snapshot.metadata.isFromCache) {
+                    return@addSnapshotListener
+                }
+                val command = snapshot.getString("remoteCameraCommand") ?: return@addSnapshotListener
+                val timestamp = snapshot.getTimestamp("remoteCameraCommandAt") ?: return@addSnapshotListener
+                val commandAt = timestamp.seconds * 1_000_000_000L + timestamp.nanoseconds
+                val sessionId = snapshot.getString("remoteCameraSessionId").orEmpty()
+                if (!RemoteCameraSessionId.isAgora(sessionId)) return@addSnapshotListener
+                if (!hasInitialStandbySnapshot) {
+                    hasInitialStandbySnapshot = true
+                    lastStandbyCommandAt = commandAt
+                    val ageMs = System.currentTimeMillis() - timestamp.toDate().time
+                    if (command == "start" && ageMs in 0..120_000L) {
+                        startRequestedSession(sessionId)
+                    }
+                    return@addSnapshotListener
+                }
+                if (commandAt <= lastStandbyCommandAt) return@addSnapshotListener
+                lastStandbyCommandAt = commandAt
+                if (command == "start") startRequestedSession(sessionId)
+            }
+    }
+
+    private fun startRequestedSession(sessionId: String) {
+        if (!RemoteCameraSessionId.isAgora(sessionId) || engine != null || isStarting) return
+        val startIntent = Intent(this, AgoraLiveCameraService::class.java)
+            .setAction(ACTION_START)
+            .putExtra(EXTRA_SESSION_ID, sessionId)
+        onStartCommand(startIntent, 0, 0)
     }
 
     private fun listenForSessionEnd(sessionId: String): Boolean {
@@ -488,6 +548,8 @@ class AgoraLiveCameraService : Service() {
     override fun onDestroy() {
         commandListener?.remove()
         commandListener = null
+        standbyCommandListener?.remove()
+        standbyCommandListener = null
         engine?.let { rtc ->
             try { rtc.leaveChannel() } catch (_: Exception) {}
         }
@@ -507,6 +569,7 @@ class AgoraLiveCameraService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        const val ACTION_PREPARE_STANDBY = "com.nmax.child.AGORALIVE_CAMERA_PREPARE_STANDBY"
         const val ACTION_START = "com.nmax.child.AGORALIVE_CAMERA_START"
         const val ACTION_STOP = "com.nmax.child.AGORALIVE_CAMERA_STOP"
         const val ACTION_ENABLE_AUDIO = "com.nmax.child.AGORALIVE_CAMERA_ENABLE_AUDIO"
