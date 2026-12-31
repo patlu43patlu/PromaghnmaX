@@ -38,6 +38,7 @@ class AgoraScreenMirrorService : Service() {
     private var started = false
     private var lastAppliedResolution = "720p"
     private var lastResolutionCommandAtMs = 0L
+    private var audioCaptureEnabled = false
 
     override fun onCreate() {
         super.onCreate()
@@ -83,6 +84,8 @@ class AgoraScreenMirrorService : Service() {
 
                 // Worker resolves the exact slot from the session created by Parent.
                 // No server-slot field is written to or read from Firestore.
+                audioCaptureEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                    checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
                 val tokenSession = AgoraScreenMirrorTokenClient.requestToken(code)
                 val commandSnapshot = FirebaseFirestore.getInstance()
                     .collection("pairingCodes").document(code).get().await()
@@ -111,7 +114,10 @@ class AgoraScreenMirrorService : Service() {
 
                 val handler = object : IRtcEngineEventHandler() {
                     override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
-                        startForegroundCompat("Layar nmaX sedang dibagikan melalui Agora.")
+                        startForegroundCompat(
+                        if (audioCaptureEnabled) "Layar dan audio internal nmaX sedang dibagikan melalui Agora."
+                        else "Layar nmaX dibagikan. Izin audio internal belum diberikan."
+                    )
                     }
                     override fun onError(err: Int) {
                         Log.e(TAG, "Agora sender error=$err ${RtcEngine.getErrorDescription(err)}")
@@ -128,10 +134,12 @@ class AgoraScreenMirrorService : Service() {
                 engine = rtc
                 rtc.enableVideo()
 
-                check(rtc.setAudioScenario(Constants.AUDIO_SCENARIO_GAME_STREAMING) == 0) {
-                    "Agora tidak dapat mengatur skenario audio sistem."
+                if (audioCaptureEnabled) {
+                    check(rtc.setAudioScenario(Constants.AUDIO_SCENARIO_GAME_STREAMING) == 0) {
+                        "Agora tidak dapat mengatur skenario audio sistem."
+                    }
+                    rtc.enableAudio()
                 }
-                rtc.enableAudio()
                 val capture = createCaptureParameters(captureWidth)
                 check(rtc.setExternalMediaProjection(mediaProjection) == 0) {
                     "Agora tidak dapat memakai izin MediaProjection Android."
@@ -144,7 +152,7 @@ class AgoraScreenMirrorService : Service() {
                 val options = ChannelMediaOptions().apply {
                     clientRoleType = Constants.CLIENT_ROLE_BROADCASTER
                     publishScreenCaptureVideo = true
-                    publishScreenCaptureAudio = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                    publishScreenCaptureAudio = audioCaptureEnabled
                     publishCameraTrack = false
                     publishMicrophoneTrack = false
                     autoSubscribeAudio = false
@@ -193,7 +201,7 @@ class AgoraScreenMirrorService : Service() {
     private fun createCaptureParameters(width: Int): ScreenCaptureParameters =
         ScreenCaptureParameters().apply {
             captureVideo = true
-            captureAudio = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+            captureAudio = audioCaptureEnabled
             val display = resources.displayMetrics
             videoCaptureParameters.width = width
             videoCaptureParameters.height = (width.toFloat() * display.heightPixels / display.widthPixels)
