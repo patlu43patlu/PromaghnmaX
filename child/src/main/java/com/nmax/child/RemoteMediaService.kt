@@ -272,6 +272,36 @@ class RemoteMediaService : LifecycleService() {
                         }
                     }
                 }
+                // Agora's dedicated camera FGS returns to standby after a normal
+                // stop. Re-arm it from this already-running camera FGS so the next
+                // Parent request still works while the Child screen is locked.
+                if (command == "stop" && RemoteCameraSessionId.isAgora(commandSessionId)) {
+                    scope.launch {
+                        delay(900L)
+                        if (NmaxPreferences.get(this@RemoteMediaService)
+                                .getBoolean("remote_standby_enabled", false) &&
+                            !NmaxPreferences.get(this@RemoteMediaService)
+                                .getBoolean("remote_standby_disabled_by_user", false)) {
+                            try {
+                                val prepareIntent = Intent(
+                                    this@RemoteMediaService,
+                                    AgoraLiveCameraService::class.java
+                                ).setAction(AgoraLiveCameraService.ACTION_PREPARE_STANDBY)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                    startForegroundService(prepareIntent)
+                                } else {
+                                    startService(prepareIntent)
+                                }
+                            } catch (error: Exception) {
+                                CameraDiagnostics.record(
+                                    this@RemoteMediaService,
+                                    "AGORA_STANDBY_REARM_FAILED",
+                                    error.javaClass.simpleName + ": " + (error.message ?: "")
+                                )
+                            }
+                        }
+                    }
+                }
 
                 val resolutionCommand = snapshot.getString("remoteCameraResolutionCommand")
                 val resolutionTimestamp = snapshot.getTimestamp("remoteCameraResolutionCommandAt")
