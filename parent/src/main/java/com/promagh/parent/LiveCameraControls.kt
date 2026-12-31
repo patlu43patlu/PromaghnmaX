@@ -60,8 +60,8 @@ class LiveCameraControls(
             gravity = Gravity.CENTER
             includeFontPadding = false
             text = "+"
-            translationX = -dp(3)
-            translationY = -dp(3)
+            translationX = -dp(3).toFloat()
+            translationY = -dp(3).toFloat()
             isClickable = false
             isFocusable = false
         }
