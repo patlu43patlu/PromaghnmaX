@@ -178,7 +178,7 @@ class AgoraScreenMirrorViewerActivity : Activity() {
             engine = rtc
             rtc.enableVideo()
             val options = ChannelMediaOptions().apply {
-                clientRoleType = Constants.CLIENT_ROLE_AUDIENCE
+                clientRoleType = Constants.CLIENT_ROLE_BROADCASTER
                 autoSubscribeVideo = true
                 autoSubscribeAudio = true
                 publishCameraTrack = false
