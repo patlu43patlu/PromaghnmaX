@@ -22,7 +22,10 @@ import io.agora.rtc2.ScreenCaptureParameters
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
@@ -39,6 +42,8 @@ class AgoraScreenMirrorService : Service() {
     private var lastAppliedResolution = "720p"
     private var lastResolutionCommandAtMs = 0L
     private var audioCaptureEnabled = false
+    private var lastParentHeartbeatAtMs = 0L
+    private var parentHeartbeatWatchJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -179,6 +184,9 @@ class AgoraScreenMirrorService : Service() {
                 if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
                 val command = snapshot.getString("remoteScreenCommand")
                 val commandAtMs = snapshot.getTimestamp("remoteScreenCommandAt")?.toDate()?.time ?: return@addSnapshotListener
+                snapshot.getTimestamp("remoteScreenResolutionCommandAt")?.toDate()?.time?.let {
+                    lastParentHeartbeatAtMs = it
+                }
                 if (command == "screen_off" && commandAtMs > sessionStartedAtMs) {
                     Log.i(TAG, "Stopping for current-session screen_off command.")
                     stopSelf()
@@ -197,6 +205,20 @@ class AgoraScreenMirrorService : Service() {
                     }
                 }
             }
+        parentHeartbeatWatchJob?.cancel()
+        parentHeartbeatWatchJob = serviceScope.launch {
+            val watchStartedAt = System.currentTimeMillis()
+            while (isActive) {
+                delay(5_000)
+                val lastHeartbeat = lastParentHeartbeatAtMs
+                val referenceTime = if (lastHeartbeat > 0L) lastHeartbeat else watchStartedAt
+                if (System.currentTimeMillis() - referenceTime > 75_000L) {
+                    Log.w(TAG, "Parent heartbeat expired; stopping screen sharing.")
+                    stopSelf()
+                    break
+                }
+            }
+        }
         return true
     }
 
@@ -278,6 +300,8 @@ class AgoraScreenMirrorService : Service() {
         serviceScope.cancel()
         commandListener?.remove()
         commandListener = null
+        parentHeartbeatWatchJob?.cancel()
+        parentHeartbeatWatchJob = null
         projectionCallback?.let { callback -> try { projection?.unregisterCallback(callback) } catch (_: Exception) {} }
         projectionCallback = null
         engine?.let { rtc ->
