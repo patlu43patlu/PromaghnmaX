@@ -147,6 +147,12 @@ class RemoteMediaService : LifecycleService() {
                 .putBoolean("remote_standby_enabled", false)
                 .putBoolean("remote_standby_disabled_by_user", true)
                 .apply()
+            try {
+                startService(
+                    Intent(this, AgoraLiveCameraService::class.java)
+                        .setAction(AgoraLiveCameraService.ACTION_STOP)
+                )
+            } catch (_: Exception) { }
             stopSelf()
             return START_NOT_STICKY
         }
@@ -167,6 +173,24 @@ class RemoteMediaService : LifecycleService() {
 
         CameraDiagnostics.record(this@RemoteMediaService, "STANDBY_STARTED", "Mode siaga kamera aktif")
         startVisibleForeground("Mode siaga aktif. Parent dapat meminta sesi Remote Camera.")
+        // Pre-start Agora's camera foreground service while nmaX is visibly enabling
+        // standby. This keeps Android's while-in-use camera capability ready after
+        // the screen is locked, instead of trying to create a camera FGS on demand.
+        try {
+            val agoraStandbyIntent = Intent(this, AgoraLiveCameraService::class.java)
+                .setAction(AgoraLiveCameraService.ACTION_PREPARE_STANDBY)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(agoraStandbyIntent)
+            } else {
+                startService(agoraStandbyIntent)
+            }
+        } catch (error: Exception) {
+            CameraDiagnostics.record(
+                this@RemoteMediaService,
+                "AGORA_STANDBY_PREPARE_FAILED",
+                error.javaClass.simpleName + ": " + (error.message ?: "")
+            )
+        }
         // Arm an independent recovery alarm for the media service as well as the
         // device-status watchdog. This covers task removal while a camera session is live.
         scheduleMediaRecovery(WATCHDOG_INTERVAL_MS)
