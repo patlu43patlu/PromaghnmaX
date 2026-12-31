@@ -147,8 +147,7 @@ class AgoraScreenMirrorViewerActivity : Activity() {
                         if (!screenRequestSent) {
                             screenRequestSent = true
                             requestedChild = true
-                            sendScreenCommand(code, "screen_on")
-                            startParentHeartbeat(code)
+                            sendScreenCommand(code, "screen_on") { startParentHeartbeat(code) }
                         }
                     }
                 }
@@ -202,7 +201,7 @@ class AgoraScreenMirrorViewerActivity : Activity() {
         engine?.setupRemoteVideo(VideoCanvas(surface, Constants.RENDER_MODE_FIT, uid))
     }
 
-    private fun sendScreenCommand(code: String, command: String) {
+    private fun sendScreenCommand(code: String, command: String, onSuccess: (() -> Unit)? = null) {
         if (command == "screen_on") requestedChild = true
         else parentHeartbeatJob?.cancel()
         FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
@@ -214,8 +213,21 @@ class AgoraScreenMirrorViewerActivity : Activity() {
                 "remoteScreenResolutionCommand", selectedResolution,
                 "remoteScreenResolutionCommandAt", FieldValue.serverTimestamp()
             )
-            .addOnFailureListener {
-                showStatus("Perintah ke nmaX gagal dikirim: ${it.localizedMessage ?: "coba lagi"}")
+            .addOnSuccessListener { onSuccess?.invoke() }
+            .addOnFailureListener { error ->
+                showStatus("Perintah ke nmaX gagal dikirim: ${error.localizedMessage ?: "coba lagi"}")
+                if (command == "screen_on") {
+                    screenRequestSent = false
+                    requestedChild = false
+                    activityScope.launch {
+                        delay(3_000)
+                        if (!isFinishing && !isDestroyed && engine != null && !screenRequestSent) {
+                            screenRequestSent = true
+                            requestedChild = true
+                            sendScreenCommand(code, "screen_on") { startParentHeartbeat(code) }
+                        }
+                    }
+                }
             }
     }
 
