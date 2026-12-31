@@ -164,9 +164,7 @@ class AgoraScreenMirrorViewerActivity : Activity() {
                 "remoteScreenCommand", command,
                 "remoteScreenCommandAt", FieldValue.serverTimestamp(),
                 "remoteScreenAudioCommand", if (command == "screen_on") "audio_on" else "audio_off",
-                "remoteScreenAudioCommandAt", FieldValue.serverTimestamp(),
-                "remoteScreenResolutionCommand", "240p",
-                "remoteScreenResolutionCommandAt", FieldValue.serverTimestamp()
+                "remoteScreenAudioCommandAt", FieldValue.serverTimestamp()
             )
             .addOnFailureListener {
                 showStatus("Perintah ke nmaX gagal dikirim: ${it.localizedMessage ?: "coba lagi"}")
@@ -191,6 +189,12 @@ class AgoraScreenMirrorViewerActivity : Activity() {
     override fun onBackPressed() { endSessionByUser() }
 
     override fun onDestroy() {
+        // Also stop Child sharing when Android destroys this viewer without the
+        // explicit close/back handlers (for example, task removal or recreation).
+        if (requestedChild) {
+            requestedChild = false
+            pairingCode?.takeIf { it.isNotBlank() }?.let { sendScreenCommand(it, "screen_off") }
+        }
         activityScope.cancel()
         if (ownsInstance) {
             engine?.let { rtc -> try { rtc.leaveChannel() } catch (_: Exception) {} }
