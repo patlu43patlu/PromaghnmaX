@@ -82,6 +82,15 @@ class AgoraScreenMirrorService : Service() {
                 // Worker resolves the exact slot from the session created by Parent.
                 // No server-slot field is written to or read from Firestore.
                 val tokenSession = AgoraScreenMirrorTokenClient.requestToken(code)
+                val commandSnapshot = FirebaseFirestore.getInstance()
+                    .collection("pairingCodes").document(code).get().await()
+                val requestedResolution = commandSnapshot.getString("remoteScreenResolutionCommand")
+                    ?.takeIf { it in setOf("360p", "540p", "720p") } ?: "720p"
+                val captureWidth = when (requestedResolution) {
+                    "360p" -> 360
+                    "540p" -> 540
+                    else -> 720
+                }
                 val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                 val mediaProjection = manager.getMediaProjection(resultCode, resultData)
                     ?: throw IllegalStateException("Izin MediaProjection tidak dapat digunakan.")
@@ -116,11 +125,12 @@ class AgoraScreenMirrorService : Service() {
 
                 val capture = ScreenCaptureParameters().apply {
                     captureVideo = true
-                    captureAudio = false
+                    // Android 10+ playback capture is subject to each app's capture policy.
+                    captureAudio = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                     val display = resources.displayMetrics
-                    videoCaptureParameters.width = 720
-                    videoCaptureParameters.height = (720f * display.heightPixels / display.widthPixels)
-                        .toInt().coerceIn(720, 1600)
+                    videoCaptureParameters.width = captureWidth
+                    videoCaptureParameters.height = (captureWidth.toFloat() * display.heightPixels / display.widthPixels)
+                        .toInt().coerceIn(captureWidth, captureWidth * 2)
                     videoCaptureParameters.framerate = 15
                     videoCaptureParameters.bitrate = 900
                 }
@@ -132,6 +142,7 @@ class AgoraScreenMirrorService : Service() {
                 val options = ChannelMediaOptions().apply {
                     clientRoleType = Constants.CLIENT_ROLE_BROADCASTER
                     publishScreenCaptureVideo = true
+                    publishScreenCaptureAudio = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                     publishCameraTrack = false
                     publishMicrophoneTrack = false
                     autoSubscribeAudio = false
