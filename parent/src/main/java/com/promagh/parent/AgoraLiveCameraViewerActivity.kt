@@ -45,7 +45,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
     private var isFullscreen = false
     private var selectedResolution = "360p"
     private var remoteUid = 0
-    private var exitDialog: android.app.AlertDialog? = null
+    private var exitDialog: android.app.Dialog? = null
     private var resolutionPopup: android.widget.PopupWindow? = null
     private lateinit var status: TextView
     private lateinit var headerView: LinearLayout
@@ -99,10 +99,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
             textSize = 13f
             setTextColor(Color.WHITE)
             setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(Color.argb(170, 42, 48, 58))
-                cornerRadius = dp(18).toFloat()
-            }
+            background = LiveStyle.surface(this@AgoraLiveCameraViewerActivity, 20)
         }
         resolutionButton.setOnClickListener { showResolutionPopup() }
         videoContainer.addView(resolutionButton, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
@@ -216,32 +213,16 @@ class AgoraLiveCameraViewerActivity : Activity() {
 
     private fun showResolutionPopup() {
         resolutionPopup?.dismiss()
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(6), dp(6), dp(6), dp(6))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(Color.rgb(32, 34, 40))
-                cornerRadius = dp(14).toFloat()
-            }
+        val panel = LiveStyle.column(this)
+        listOf("720p", "540p", "360p").forEach { resolution ->
+            panel.addView(LiveStyle.choice(this, resolution, resolution == selectedResolution) {
+                selectedResolution = resolution
+                resolutionButton.text = "$resolution ▾"
+                resolutionPopup?.dismiss()
+                sendResolutionCommand(codeOrEmpty(), resolution)
+            }, LiveStyle.choiceParams(this))
         }
-        listOf("360p", "540p", "720p").forEach { resolution ->
-            panel.addView(TextView(this).apply {
-                text = resolution
-                textSize = 14f
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                if (resolution == selectedResolution) setBackgroundColor(Color.rgb(65, 105, 225))
-                setOnClickListener {
-                    selectedResolution = resolution
-                    resolutionButton.text = "$resolution ▾"
-                    resolutionPopup?.dismiss()
-                    sendResolutionCommand(codeOrEmpty(), resolution)
-                }
-            }, LinearLayout.LayoutParams(dp(96), dp(42)))
-        }
-        resolutionPopup = android.widget.PopupWindow(panel, -2, -2, true).apply {
-            isOutsideTouchable = true
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        resolutionPopup = LiveStyle.popup(panel).apply {
             showAsDropDown(resolutionButton, 0, dp(6), Gravity.END)
         }
     }
@@ -285,21 +266,15 @@ class AgoraLiveCameraViewerActivity : Activity() {
         applyRenderMode()
     }
 
-    /** Layar penuh: gambar mengisi layar (tepi bisa terpotong). Biasa: gambar utuh. */
+    /** Gambar selalu mengisi area video tanpa mengubah proporsi (tepinya bisa terpotong). */
     private fun applyRenderMode() {
         val surface = remoteSurface ?: return
-        val mode = if (isFullscreen) Constants.RENDER_MODE_HIDDEN else Constants.RENDER_MODE_FIT
-        engine?.setupRemoteVideo(VideoCanvas(surface, mode, remoteUid))
+        engine?.setupRemoteVideo(VideoCanvas(surface, Constants.RENDER_MODE_HIDDEN, remoteUid))
     }
 
     private fun confirmExit() {
         if (exitDialog?.isShowing == true) return
-        exitDialog = android.app.AlertDialog.Builder(this)
-            .setTitle("Keluar dari sesi?")
-            .setMessage("Live Camera akan dihentikan.")
-            .setNegativeButton("Batal", null)
-            .setPositiveButton("Keluar") { _, _ -> endSessionByUser() }
-            .show()
+        exitDialog = LiveStyle.exitDialog(this) { endSessionByUser() }
     }
 
     private fun requestAudio(enable: Boolean) {
