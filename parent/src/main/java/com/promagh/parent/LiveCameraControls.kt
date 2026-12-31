@@ -31,8 +31,6 @@ class LiveCameraControls(
     private lateinit var zoomValue: TextView
     private var audioIcon: ImageView? = null
     private var flashIcon: ImageView? = null
-    private var audioLabel: TextView? = null
-    private var flashLabel: TextView? = null
     private var switchCameraIcon: ImageView? = null
     private var zoomPopup: PopupWindow? = null
     private var morePopup: PopupWindow? = null
@@ -41,38 +39,25 @@ class LiveCameraControls(
         bar = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(dp(5), dp(5), dp(5), dp(5))
-            setBackgroundColor(Color.BLACK)
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            background = LiveStyle.surface(activity, 36)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(dp(14), dp(8), dp(14), dp(12))
+            }
         }
         addIcon(Kind.CLOSE, "Keluar dari sesi") { onClose() }
-        val zoomGroup = FrameLayout(activity).apply {
-            contentDescription = "Zoom"
-            setOnClickListener { showZoom(this) }
-        }
-        val zoomIcon = ImageView(activity).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding(dp(9), dp(9), dp(9), dp(9))
-            setImageResource(iconRes(Kind.ZOOM))
-        }
-        zoomGroup.addView(zoomIcon, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER))
         zoomValue = TextView(activity).apply {
-            textSize = 9f
+            textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             includeFontPadding = false
-            text = ""
-            translationX = -dp(3).toFloat()
-            translationY = -dp(3).toFloat()
-            isClickable = false
-            isFocusable = false
+            contentDescription = "Zoom"
+            background = circle(IDLE)
+            setOnClickListener { showZoom(this) }
         }
-        zoomGroup.addView(
-            zoomValue,
-            FrameLayout.LayoutParams(dp(24), dp(18), Gravity.CENTER)
-        )
-        zoomIcon.background = circle(IDLE)
-        bar.addView(cell(zoomGroup), lp(0, dp(56), 1f))
+        setZoom(zoom)
+        bar.addView(cell(zoomValue), lp(0, dp(56), 1f))
         addIcon(Kind.SWITCH, "Ganti kamera") {
             frontCamera = !frontCamera
             refreshMore()
@@ -102,7 +87,7 @@ class LiveCameraControls(
 
     fun setZoom(value: String) {
         zoom = value
-        if (::zoomValue.isInitialized) zoomValue.text = if (value == "1.0") "" else "${value}x"
+        if (::zoomValue.isInitialized) zoomValue.text = value.removeSuffix(".0") + "×"
     }
 
     fun setAudioEnabled(value: Boolean) {
@@ -117,41 +102,23 @@ class LiveCameraControls(
 
     private fun refreshMore() {
         audioIcon?.apply {
-            setImageResource(iconRes(if (audioOn) Kind.AUDIO_ON else Kind.AUDIO_OFF))
+            setImageDrawable(LiveIcon(if (audioOn) "audio_on" else "audio_off"))
             background = circle(if (audioOn) ACTIVE else IDLE)
             contentDescription = if (audioOn) "Matikan audio" else "Nyalakan audio"
         }
-        audioLabel?.text = if (audioOn) "Audio nyala" else "Audio mati"
         flashIcon?.apply {
-            setImageResource(iconRes(if (flashOn && !frontCamera) Kind.FLASH_ON else Kind.FLASH_OFF))
+            setImageDrawable(LiveIcon(if (flashOn && !frontCamera) "flash_on" else "flash_off"))
             background = circle(if (flashOn && !frontCamera) ACTIVE else IDLE)
             contentDescription = if (flashOn) "Matikan flash" else "Nyalakan flash"
             alpha = if (frontCamera) 0.3f else 1f
             isEnabled = !frontCamera
         }
-        flashLabel?.text = when {
-            frontCamera -> "Tidak ada"
-            flashOn -> "Flash nyala"
-            else -> "Flash mati"
-        }
     }
 
     private fun iconView(kind: Kind): ImageView = ImageView(activity).apply {
         scaleType = ImageView.ScaleType.FIT_CENTER
-        setPadding(dp(9), dp(9), dp(9), dp(9))
-        setImageResource(iconRes(kind))
-    }
-
-    private fun iconRes(kind: Kind): Int = when (kind) {
-        Kind.CLOSE -> R.drawable.ic_cam_close
-        Kind.ZOOM -> R.drawable.ic_cam_zoom
-        Kind.SWITCH -> R.drawable.ic_cam_switch
-        Kind.FULL -> R.drawable.ic_cam_fullscreen
-        Kind.MORE -> R.drawable.ic_cam_more
-        Kind.AUDIO_ON -> R.drawable.ic_cam_audio_on
-        Kind.AUDIO_OFF -> R.drawable.ic_cam_audio_off
-        Kind.FLASH_ON -> R.drawable.ic_cam_flash_on
-        Kind.FLASH_OFF -> R.drawable.ic_cam_flash_off
+        setPadding(dp(12), dp(12), dp(12), dp(12))
+        setImageDrawable(LiveIcon(kind.name.lowercase()))
     }
 
     private fun addIcon(kind: Kind, description: String, action: (View) -> Unit) {
@@ -167,43 +134,22 @@ class LiveCameraControls(
     private fun showZoom(anchor: View) {
         if (!enabled) return
         zoomPopup?.dismiss()
-        val panel = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            background = rounded(Color.rgb(32, 34, 40), 18)
+        val panel = LiveStyle.column(activity)
+        // Seperti slider volume: nilai terbesar di atas.
+        listOf("3.0" to "3×", "2.0" to "2×", "1.5" to "1.5×", "1.0" to "1×").forEach { (value, text) ->
+            panel.addView(LiveStyle.choice(activity, text, value == zoom) {
+                setZoom(value)
+                zoomPopup?.dismiss()
+                onZoomSelected(value)
+            }, LiveStyle.choiceParams(activity))
         }
-        listOf("1.0", "1.5", "2.0", "3.0").forEach { value ->
-            panel.addView(TextView(activity).apply {
-                text = "Zoom $value×"
-                textSize = 15f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(16), 0, dp(16), 0)
-                if (value == zoom) background = rounded(ACTIVE, 12)
-                setOnClickListener {
-                    setZoom(value)
-                    zoomPopup?.dismiss()
-                    onZoomSelected(value)
-                }
-            }, lp(dp(124), dp(44)))
-        }
-        zoomPopup = PopupWindow(panel, -2, -2, true).apply {
-            isOutsideTouchable = true
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-        }
-        zoomPopup?.let { showAbove(it, panel, anchor) }
+        zoomPopup = LiveStyle.popup(panel).also { showAbove(it, panel, anchor) }
     }
 
     private fun showMore(anchor: View) {
         if (!enabled) return
         morePopup?.dismiss()
-        val panel = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(10), dp(8), dp(10))
-            background = rounded(Color.rgb(32, 34, 40), 18)
-        }
+        val panel = LiveStyle.column(activity)
         val audio = iconView(Kind.AUDIO_OFF).apply {
             setOnClickListener { if (enabled) onAudioToggle(!audioOn) }
         }
@@ -212,23 +158,16 @@ class LiveCameraControls(
         }
         audioIcon = audio
         flashIcon = flash
-        audioLabel = label()
-        flashLabel = label()
-        panel.addView(option(audio, audioLabel!!), lp(dp(92), -2))
-        panel.addView(option(flash, flashLabel!!), lp(dp(92), -2))
+        // Audio di atas, flash di bawahnya.
+        panel.addView(audio, lp(dp(48), dp(48)))
+        panel.addView(flash, lp(dp(48), dp(48)).apply { topMargin = dp(8) })
         refreshMore()
-        morePopup = PopupWindow(panel, -2, -2, true).apply {
-            isOutsideTouchable = true
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-        }
-        morePopup?.let { showAbove(it, panel, anchor) }
+        morePopup = LiveStyle.popup(panel).also { showAbove(it, panel, anchor) }
     }
 
     private fun updateSwitchCameraIcon() {
-        switchCameraIcon?.setImageResource(
-            if (frontCamera) R.drawable.ic_cam_switch_front
-            else R.drawable.ic_cam_switch
-        )
+        // Latar biru menandakan kamera depan sedang dipakai.
+        switchCameraIcon?.background = circle(if (frontCamera) ACTIVE else IDLE)
     }
 
     private fun setTreeEnabled(view: View, value: Boolean) {
@@ -243,28 +182,9 @@ class LiveCameraControls(
         addView(view, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
     }
 
-    private fun label() = TextView(activity).apply {
-        textSize = 11f
-        setTextColor(Color.WHITE)
-        gravity = Gravity.CENTER
-        setPadding(0, dp(4), 0, 0)
-    }
-
-    private fun option(icon: ImageView, text: TextView) = LinearLayout(activity).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER_HORIZONTAL
-        addView(icon, lp(dp(52), dp(52)))
-        addView(text, lp(-1, -2))
-    }
-
     private fun circle(color: Int) = android.graphics.drawable.GradientDrawable().apply {
         shape = android.graphics.drawable.GradientDrawable.OVAL
         setColor(color)
-    }
-
-    private fun rounded(color: Int, radius: Int) = android.graphics.drawable.GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = dp(radius).toFloat()
     }
 
     /** Popup muncul tepat di atas tombol, dan tidak keluar dari layar. */
@@ -283,11 +203,11 @@ class LiveCameraControls(
     private fun dp(v: Int) = (v * activity.resources.displayMetrics.density).toInt()
 
     private companion object {
-        val IDLE = Color.rgb(42, 48, 58)
-        val ACTIVE = Color.rgb(65, 105, 225)
+        val IDLE = LiveStyle.IDLE
+        val ACTIVE = LiveStyle.ACTIVE
     }
 
     private enum class Kind {
-        CLOSE, ZOOM, SWITCH, FULL, MORE, AUDIO_ON, AUDIO_OFF, FLASH_ON, FLASH_OFF
+        CLOSE, SWITCH, FULL, MORE, AUDIO_ON, AUDIO_OFF, FLASH_ON, FLASH_OFF
     }
 }
