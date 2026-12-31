@@ -51,7 +51,7 @@ internal class ParentDevicePickerDialog(
             background = rounded(popupBackground, 0, 0, 0, 22, 22)
         }
         val picker = Dialog(activity)
-        val titleView = label("Perangkat anak", 17f, inkColor(), true)
+        val titleView = label("Perangkat target", 17f, inkColor(), true)
         val loadingView = label("Memuat perangkat…", 13f, mutedColor(), false)
         content.addView(titleView)
         content.addView(loadingView.apply { setPadding(0, dp(12), 0, dp(12)) })
@@ -130,15 +130,20 @@ internal class ParentDevicePickerDialog(
                     setPadding(dp(9), 0, 0, 0)
                 }
                 info.addView(label(name, 14f, Color.rgb(35, 67, 105), true))
-                info.addView(buildStatusCluster(
-                    selected.getLong("batteryPercent")?.let { "$it%" } ?: "--%",
-                    selected.getBoolean("isCharging") == true,
-                    online(selected),
-                    selected.getString("networkType") ?: "Offline",
-                    selected.getString("wifiName") ?: "",
-                    selected.getString("networkName") ?: "",
-                    260, 32
-                ))
+                // Data cache yang terlihat offline belum tentu benar.
+                if (!online(selected) && result.metadata.isFromCache) {
+                    info.addView(label("Memeriksa…", 10f, mutedColor(), false))
+                } else {
+                    info.addView(buildStatusCluster(
+                        selected.getLong("batteryPercent")?.let { "$it%" } ?: "--%",
+                        selected.getBoolean("isCharging") == true,
+                        online(selected),
+                        selected.getString("networkType") ?: "Offline",
+                        selected.getString("wifiName") ?: "",
+                        selected.getString("networkName") ?: "",
+                        260, 32
+                    ))
+                }
                 header.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
                 header.addView(DashboardVectorIcon(activity, "bell", Color.rgb(57, 118, 193)).apply {
                     contentDescription = "Notifikasi"
@@ -153,7 +158,7 @@ internal class ParentDevicePickerDialog(
                 content.addView(header)
                 divider()
             } else {
-                content.addView(label("Pilih perangkat anak", 13f, mutedColor(), false).apply {
+                content.addView(label("Pilih perangkat Target", 13f, mutedColor(), false).apply {
                     setPadding(0, dp(10), 0, dp(10))
                 })
                 divider()
@@ -161,21 +166,22 @@ internal class ParentDevicePickerDialog(
 
             val others = result.documents
             if (others.isEmpty()) {
-                content.addView(label("Tidak ada perangkat anak lainnya.", 13f, mutedColor(), false).apply {
+                content.addView(label("Tidak ada perangkat Target lainnya.", 13f, mutedColor(), false).apply {
                     setPadding(dp(2), dp(14), 0, dp(14))
                 })
             }
             others.forEachIndexed { index, doc ->
                 syncAvatar(doc.id, doc.getString("avatarId"))
-                val name = doc.getString("childName") ?: "Perangkat Anak"
+                val name = doc.getString("childName") ?: "Perangkat Target"
                 val isOnline = online(doc)
+                val checking = !isOnline && result.metadata.isFromCache
                 val actualNetwork = networkStatus(
                     isOnline,
                     doc.getString("networkType") ?: "Offline",
                     doc.getString("wifiName") ?: "",
                     doc.getString("networkName") ?: ""
                 )
-                val network = actualNetwork
+                val network = if (checking) actualNetwork.first to "Memeriksa…" else actualNetwork
                 val item = LinearLayout(activity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -215,7 +221,11 @@ internal class ParentDevicePickerDialog(
                 info.addView(detail)
                 item.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
                 val stateColor = if (isOnline) Color.rgb(43, 145, 83) else Color.rgb(148, 156, 168)
-                val stateText = if (isOnline) "Online" else "Offline"
+                val stateText = when {
+                    isOnline -> "Online"
+                    checking -> "Memeriksa…"
+                    else -> "Offline"
+                }
                 item.addView(label(stateText, 10f, stateColor, true).apply {
                     setPadding(dp(6), dp(4), dp(6), dp(4))
                     background = rounded(
