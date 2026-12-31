@@ -43,6 +43,10 @@ class AgoraLiveCameraViewerActivity : Activity() {
     private var flashEnabled = false
     private var audioRequested = false
     private var isFullscreen = false
+    private var selectedResolution = "360p"
+    private var remoteUid = 0
+    private var exitDialog: android.app.AlertDialog? = null
+    private var resolutionPopup: android.widget.PopupWindow? = null
     private lateinit var status: TextView
     private lateinit var headerView: LinearLayout
     private lateinit var controlsBar: LinearLayout
@@ -82,7 +86,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
         }, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(headerView)
         status = TextView(this).apply {
-            text = "Menyiapkan koneksi Agora…"
+            text = "Menyiapkan koneksi…"
             textSize = 14f
             setTextColor(Color.WHITE)
             setPadding(dp(16), dp(8), dp(16), dp(8))
@@ -91,7 +95,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
         videoContainer = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         root.addView(videoContainer, LinearLayout.LayoutParams(-1, 0, 1f))
         resolutionButton = TextView(this).apply {
-            text = "Resolusi ▾"
+            text = "$selectedResolution ▾"
             textSize = 13f
             setTextColor(Color.WHITE)
             setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -100,24 +104,14 @@ class AgoraLiveCameraViewerActivity : Activity() {
                 cornerRadius = dp(18).toFloat()
             }
         }
-        resolutionButton.setOnClickListener {
-            if (isFullscreen) return@setOnClickListener
-            val menu = android.widget.PopupMenu(this, resolutionButton)
-            listOf("360p", "540p", "720p").forEach { menu.menu.add(it) }
-            menu.setOnMenuItemClickListener { item ->
-                resolutionButton.text = "${item.title} ▾"
-                sendResolutionCommand(codeOrEmpty(), item.title.toString())
-                true
-            }
-            menu.show()
-        }
+        resolutionButton.setOnClickListener { showResolutionPopup() }
         videoContainer.addView(resolutionButton, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
             topMargin = dp(12)
             marginEnd = dp(12)
         })
         liveControls = LiveCameraControls(
             activity = this,
-            onClose = { endSessionByUser() },
+            onClose = { confirmExit() },
             onZoomSelected = { value -> sendCameraCommand(codeOrEmpty(), "zoom_$value") },
             onSwitchCamera = { sendCameraCommand(codeOrEmpty(), "switch_camera") },
             onFullscreen = { setFullscreen(!isFullscreen) },
@@ -153,7 +147,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
                             AgoraLiveCameraServerClient.reportActive(code, "parent", session.serverSlot)
                         }
                         runOnUiThread {
-                            showStatus("Terhubung ke Agora Server ${session.serverSlot}. Meminta kamera nmaX…")
+                            showStatus("Terhubung ke Server ${session.serverSlot}. Menunggu kamera tarjet…")
                             if (!requestedChild) {
                                 requestedChild = true
                                 sendCameraCommand(code, "start")
@@ -164,8 +158,9 @@ class AgoraLiveCameraViewerActivity : Activity() {
                     override fun onUserJoined(uid: Int, elapsed: Int) {
                         runOnUiThread {
                             attachRemoteVideo(uid)
+                            sendResolutionCommand(code, selectedResolution)
                             liveControls.setEnabled(true)
-                            showStatus("Kamera nmaX sedang diterima melalui Agora.")
+                            showStatus("Kamera tarjet sedang diterima.")
                         }
                     }
 
@@ -177,7 +172,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
                             engine?.muteAllRemoteAudioStreams(true)
                             audioRequested = false
                             liveControls.setAudioEnabled(false)
-                            showStatus("Kamera nmaX terputus.")
+                            showStatus("Kamera tarjet terputus.")
                         }
                     }
 
@@ -188,7 +183,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
                             }
                         }
                         runOnUiThread {
-                            showStatus("Koneksi Agora gagal (kode $err): ${RtcEngine.getErrorDescription(err)}")
+                            showStatus("Koneksi Server gagal (kode $err): ${RtcEngine.getErrorDescription(err)}")
                         }
                     }
                 }
@@ -200,7 +195,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
                 }
                 val rtc = RtcEngine.create(rtcConfig)
                 engine = rtc
-                check(rtc.enableVideo() == 0) { "Agora tidak dapat mengaktifkan video." }
+                check(rtc.enableVideo() == 0) { "Tidak dapat mengaktifkan video." }
                 val options = ChannelMediaOptions().apply {
                     clientRoleType = Constants.CLIENT_ROLE_BROADCASTER
                     autoSubscribeVideo = true
@@ -211,11 +206,43 @@ class AgoraLiveCameraViewerActivity : Activity() {
                 }
                 rtc.muteAllRemoteAudioStreams(true)
                 val result = rtc.joinChannel(session.token, session.channel, session.uid, options)
-                check(result == 0) { "Agora gagal bergabung ke channel (kode $result)." }
+                check(result == 0) { "Gagal bergabung ke channel (kode $result)." }
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
-                showStatus("Tidak dapat memulai Agora Live Camera: ${error.localizedMessage ?: "periksa koneksi Worker"}")
+                showStatus("Tidak dapat memulai Live Camera: ${error.localizedMessage ?: "periksa koneksi Worker"}")
             }
+        }
+    }
+
+    private fun showResolutionPopup() {
+        resolutionPopup?.dismiss()
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(32, 34, 40))
+                cornerRadius = dp(14).toFloat()
+            }
+        }
+        listOf("360p", "540p", "720p").forEach { resolution ->
+            panel.addView(TextView(this).apply {
+                text = resolution
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                if (resolution == selectedResolution) setBackgroundColor(Color.rgb(65, 105, 225))
+                setOnClickListener {
+                    selectedResolution = resolution
+                    resolutionButton.text = "$resolution ▾"
+                    resolutionPopup?.dismiss()
+                    sendResolutionCommand(codeOrEmpty(), resolution)
+                }
+            }, LinearLayout.LayoutParams(dp(96), dp(42)))
+        }
+        resolutionPopup = android.widget.PopupWindow(panel, -2, -2, true).apply {
+            isOutsideTouchable = true
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            showAsDropDown(resolutionButton, 0, dp(6), Gravity.END)
         }
     }
 
@@ -253,8 +280,26 @@ class AgoraLiveCameraViewerActivity : Activity() {
             setOnClickListener { if (isFullscreen) setFullscreen(false) }
         }
         remoteSurface = surface
+        remoteUid = uid
         videoContainer.addView(surface, 0, FrameLayout.LayoutParams(-1, -1))
-        engine?.setupRemoteVideo(VideoCanvas(surface, Constants.RENDER_MODE_FIT, uid))
+        applyRenderMode()
+    }
+
+    /** Layar penuh: gambar mengisi layar (tepi bisa terpotong). Biasa: gambar utuh. */
+    private fun applyRenderMode() {
+        val surface = remoteSurface ?: return
+        val mode = if (isFullscreen) Constants.RENDER_MODE_HIDDEN else Constants.RENDER_MODE_FIT
+        engine?.setupRemoteVideo(VideoCanvas(surface, mode, remoteUid))
+    }
+
+    private fun confirmExit() {
+        if (exitDialog?.isShowing == true) return
+        exitDialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Keluar dari sesi?")
+            .setMessage("Live Camera akan dihentikan.")
+            .setNegativeButton("Batal", null)
+            .setPositiveButton("Keluar") { _, _ -> endSessionByUser() }
+            .show()
     }
 
     private fun requestAudio(enable: Boolean) {
@@ -306,17 +351,30 @@ class AgoraLiveCameraViewerActivity : Activity() {
         FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
             .update(updates)
             .addOnFailureListener {
-                showStatus("Perintah Agora ke nmaX gagal dikirim: ${it.localizedMessage ?: "coba lagi"}")
+                showStatus("Perintah ke tarjet gagal dikirim: ${it.localizedMessage ?: "coba lagi"}")
             }
     }
 
 
     private fun setFullscreen(enabled: Boolean) {
         isFullscreen = enabled
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = if (enabled) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                }
+            }
+        }
+        applyRenderMode()
         headerView.visibility = if (enabled) View.GONE else View.VISIBLE
         status.visibility = if (enabled) View.GONE else View.VISIBLE
         controlsBar.visibility = if (enabled) View.GONE else View.VISIBLE
-        resolutionButton.visibility = if (enabled) View.GONE else View.VISIBLE
+        resolutionPopup?.dismiss()
+        // Tombol resolusi tetap terlihat; di layar penuh diturunkan agar tidak kena poni.
+        (resolutionButton.layoutParams as FrameLayout.LayoutParams).topMargin = dp(if (enabled) 36 else 12)
+        resolutionButton.requestLayout()
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = if (enabled) {
             (View.SYSTEM_UI_FLAG_FULLSCREEN or
@@ -354,7 +412,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        endSessionByUser()
+        if (isFullscreen) setFullscreen(false) else confirmExit()
     }
 
     override fun onDestroy() {
@@ -362,6 +420,8 @@ class AgoraLiveCameraViewerActivity : Activity() {
             super.onDestroy()
             return
         }
+        exitDialog?.dismiss()
+        resolutionPopup?.dismiss()
         engine?.let { rtc ->
             try { rtc.muteAllRemoteAudioStreams(true) } catch (_: Exception) {}
             try { rtc.leaveChannel() } catch (_: Exception) {}
