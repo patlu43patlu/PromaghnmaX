@@ -36,6 +36,7 @@ import kotlinx.coroutines.launch
 class AgoraLiveCameraService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var isStarting = false
+    private var rearmStandbyAfterDestroy = false
     private var engine: RtcEngine? = null
     private var commandListener: ListenerRegistration? = null
     private var standbyCommandListener: ListenerRegistration? = null
@@ -138,7 +139,8 @@ class AgoraLiveCameraService : Service() {
 
                     override fun onUserOffline(uid: Int, reason: Int) {
                         if (hasSeenViewer) {
-                            Log.i(TAG, "Agora viewer left; stopping camera session.")
+                            Log.i(TAG, "Agora viewer left; returning camera service to standby.")
+                            rearmStandbyAfterDestroy = true
                             stopSelf()
                         }
                     }
@@ -563,6 +565,27 @@ class AgoraLiveCameraService : Service() {
         activeSessionId?.let { RemoteCameraCaptureLease.release("agora", it) }
         activeSessionId = null
         stopForeground(true)
+        if (rearmStandbyAfterDestroy) {
+            val prefs = NmaxPreferences.get(this)
+            if (prefs.getBoolean("remote_standby_enabled", false) &&
+                !prefs.getBoolean("remote_standby_disabled_by_user", false)) {
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    try {
+                        val prepareIntent = Intent(
+                            applicationContext,
+                            AgoraLiveCameraService::class.java
+                        ).setAction(ACTION_PREPARE_STANDBY)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            applicationContext.startForegroundService(prepareIntent)
+                        } else {
+                            applicationContext.startService(prepareIntent)
+                        }
+                    } catch (error: Exception) {
+                        Log.w(TAG, "Unable to restore Agora camera standby", error)
+                    }
+                }, 900L)
+            }
+        }
         super.onDestroy()
     }
 
