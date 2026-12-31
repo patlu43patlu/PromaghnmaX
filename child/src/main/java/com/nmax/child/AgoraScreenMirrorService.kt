@@ -95,10 +95,10 @@ class AgoraScreenMirrorService : Service() {
                 val commandSnapshot = FirebaseFirestore.getInstance()
                     .collection("pairingCodes").document(code).get().await()
                 val requestedResolution = commandSnapshot.getString("remoteScreenResolutionCommand")
-                    ?.takeIf { it in setOf("360p", "540p", "720p") } ?: "720p"
+                    ?.takeIf { it in setOf("360p", "480p", "720p") } ?: "720p"
                 val captureWidth = when (requestedResolution) {
                     "360p" -> 360
-                    "540p" -> 540
+                    "480p" -> 480
                     else -> 720
                 }
                 lastAppliedResolution = requestedResolution
@@ -194,7 +194,7 @@ class AgoraScreenMirrorService : Service() {
                 }
                 val resolutionAtMs = snapshot.getTimestamp("remoteScreenResolutionCommandAt")?.toDate()?.time ?: 0L
                 val resolution = snapshot.getString("remoteScreenResolutionCommand")
-                    ?.takeIf { it in setOf("360p", "540p", "720p") } ?: return@addSnapshotListener
+                    ?.takeIf { it in setOf("360p", "480p", "720p") } ?: return@addSnapshotListener
                 if (resolutionAtMs > lastResolutionCommandAtMs && resolution != lastAppliedResolution) {
                     // Do not consume the command until the Agora capture engine is ready
                     // and confirms that the new parameters were accepted.
@@ -233,7 +233,7 @@ class AgoraScreenMirrorService : Service() {
             videoCaptureParameters.framerate = 15
             videoCaptureParameters.bitrate = when (width) {
                 360 -> 450
-                540 -> 700
+                480 -> 600
                 else -> 900
             }
         }
@@ -245,7 +245,7 @@ class AgoraScreenMirrorService : Service() {
             val resolutionAtMs = snapshot.getTimestamp("remoteScreenResolutionCommandAt")
                 ?.toDate()?.time ?: return
             val resolution = snapshot.getString("remoteScreenResolutionCommand")
-                ?.takeIf { it in setOf("360p", "540p", "720p") } ?: return
+                ?.takeIf { it in setOf("360p", "480p", "720p") } ?: return
             if (resolutionAtMs > lastResolutionCommandAtMs && resolution != lastAppliedResolution) {
                 if (applyScreenCaptureResolution(resolution)) {
                     lastResolutionCommandAtMs = resolutionAtMs
@@ -260,7 +260,7 @@ class AgoraScreenMirrorService : Service() {
     private fun applyScreenCaptureResolution(resolution: String): Boolean {
         val width = when (resolution) {
             "360p" -> 360
-            "540p" -> 540
+            "480p" -> 480
             "720p" -> 720
             else -> return false
         }
