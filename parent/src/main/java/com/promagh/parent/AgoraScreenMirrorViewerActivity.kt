@@ -34,6 +34,8 @@ class AgoraScreenMirrorViewerActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var videoContainer: FrameLayout
     private var remoteSurface: SurfaceView? = null
+    private var selectedResolution = "720p"
+    private val resolutionButtons = linkedMapOf<String, TextView>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -66,6 +68,36 @@ class AgoraScreenMirrorViewerActivity : Activity() {
             setOnClickListener { endSessionByUser() }
         })
         root.addView(header)
+        val resolutionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        resolutionRow.addView(TextView(this).apply {
+            text = "Resolusi"
+            textSize = 13f
+            setTextColor(Color.LTGRAY)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        listOf("360p", "540p", "720p").forEach { resolution ->
+            val option = TextView(this).apply {
+                text = resolution
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(dp(13), dp(8), dp(13), dp(8))
+                setOnClickListener {
+                    selectedResolution = resolution
+                    updateResolutionButtons()
+                    if (screenRequestSent) {
+                        sendScreenCommand(pairingCode.orEmpty(), "screen_on")
+                        showStatus("Resolusi diubah ke $resolution. nmaX akan menerapkannya pada sesi berikutnya.")
+                    }
+                }
+            }
+            resolutionButtons[resolution] = option
+            resolutionRow.addView(option, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
+        }
+        root.addView(resolutionRow)
+        updateResolutionButtons()
         videoContainer = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         root.addView(videoContainer, LinearLayout.LayoutParams(-1, 0, 1f))
         status = TextView(this).apply {
@@ -164,11 +196,21 @@ class AgoraScreenMirrorViewerActivity : Activity() {
                 "remoteScreenCommand", command,
                 "remoteScreenCommandAt", FieldValue.serverTimestamp(),
                 "remoteScreenAudioCommand", if (command == "screen_on") "audio_on" else "audio_off",
-                "remoteScreenAudioCommandAt", FieldValue.serverTimestamp()
+                "remoteScreenAudioCommandAt", FieldValue.serverTimestamp(),
+                "remoteScreenResolutionCommand", selectedResolution,
+                "remoteScreenResolutionCommandAt", FieldValue.serverTimestamp()
             )
             .addOnFailureListener {
                 showStatus("Perintah ke nmaX gagal dikirim: ${it.localizedMessage ?: "coba lagi"}")
             }
+    }
+
+    private fun updateResolutionButtons() {
+        resolutionButtons.forEach { (resolution, view) ->
+            val selected = resolution == selectedResolution
+            view.setTextColor(if (selected) Color.WHITE else Color.LTGRAY)
+            view.setBackgroundColor(if (selected) Color.rgb(65, 105, 225) else Color.rgb(38, 38, 38))
+        }
     }
 
     private fun showStatus(message: String) {
