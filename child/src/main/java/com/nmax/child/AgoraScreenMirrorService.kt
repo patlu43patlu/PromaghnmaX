@@ -138,7 +138,9 @@ class AgoraScreenMirrorService : Service() {
                     check(rtc.setAudioScenario(Constants.AUDIO_SCENARIO_GAME_STREAMING) == 0) {
                         "Agora tidak dapat mengatur skenario audio sistem."
                     }
-                    rtc.enableAudio()
+                    check(rtc.enableAudio() == 0) {
+                        "Modul audio Agora tidak dapat diaktifkan."
+                    }
                 }
                 val capture = createCaptureParameters(captureWidth)
                 check(rtc.setExternalMediaProjection(mediaProjection) == 0) {
