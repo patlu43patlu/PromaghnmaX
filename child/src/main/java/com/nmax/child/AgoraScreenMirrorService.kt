@@ -36,6 +36,8 @@ class AgoraScreenMirrorService : Service() {
     private var sessionCommandAtMs: Long = 0L
     private var ownsAgoraEngineLease = false
     private var started = false
+    private var lastAppliedResolution = "720p"
+    private var lastResolutionCommandAtMs = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -91,6 +93,9 @@ class AgoraScreenMirrorService : Service() {
                     "540p" -> 540
                     else -> 720
                 }
+                lastAppliedResolution = requestedResolution
+                lastResolutionCommandAtMs = commandSnapshot.getTimestamp("remoteScreenResolutionCommandAt")
+                    ?.toDate()?.time ?: 0L
                 val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                 val mediaProjection = manager.getMediaProjection(resultCode, resultData)
                     ?: throw IllegalStateException("Izin MediaProjection tidak dapat digunakan.")
@@ -123,17 +128,7 @@ class AgoraScreenMirrorService : Service() {
                 engine = rtc
                 rtc.enableVideo()
 
-                val capture = ScreenCaptureParameters().apply {
-                    captureVideo = true
-                    // Android 10+ playback capture is subject to each app's capture policy.
-                    captureAudio = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-                    val display = resources.displayMetrics
-                    videoCaptureParameters.width = captureWidth
-                    videoCaptureParameters.height = (captureWidth.toFloat() * display.heightPixels / display.widthPixels)
-                        .toInt().coerceIn(captureWidth, captureWidth * 2)
-                    videoCaptureParameters.framerate = 15
-                    videoCaptureParameters.bitrate = 900
-                }
+                val capture = createCaptureParameters(captureWidth)
                 check(rtc.setExternalMediaProjection(mediaProjection) == 0) {
                     "Agora tidak dapat memakai izin MediaProjection Android."
                 }
@@ -170,9 +165,53 @@ class AgoraScreenMirrorService : Service() {
                 if (command == "screen_off" && commandAtMs > sessionStartedAtMs) {
                     Log.i(TAG, "Stopping for current-session screen_off command.")
                     stopSelf()
+                    return@addSnapshotListener
+                }
+                val resolutionAtMs = snapshot.getTimestamp("remoteScreenResolutionCommandAt")?.toDate()?.time ?: 0L
+                val resolution = snapshot.getString("remoteScreenResolutionCommand")
+                    ?.takeIf { it in setOf("360p", "540p", "720p") } ?: return@addSnapshotListener
+                if (resolutionAtMs > lastResolutionCommandAtMs && resolution != lastAppliedResolution) {
+                    lastResolutionCommandAtMs = resolutionAtMs
+                    if (applyScreenCaptureResolution(resolution)) {
+                        lastAppliedResolution = resolution
+                        startForegroundCompat("Resolusi layar diubah ke $resolution.")
+                    }
                 }
             }
         return true
+    }
+
+    private fun createCaptureParameters(width: Int): ScreenCaptureParameters =
+        ScreenCaptureParameters().apply {
+            captureVideo = true
+            captureAudio = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+            val display = resources.displayMetrics
+            videoCaptureParameters.width = width
+            videoCaptureParameters.height = (width.toFloat() * display.heightPixels / display.widthPixels)
+                .toInt().coerceIn(width, width * 2)
+            videoCaptureParameters.framerate = 15
+            videoCaptureParameters.bitrate = when (width) {
+                360 -> 450
+                540 -> 700
+                else -> 900
+            }
+        }
+
+    private fun applyScreenCaptureResolution(resolution: String): Boolean {
+        val width = when (resolution) {
+            "360p" -> 360
+            "540p" -> 540
+            "720p" -> 720
+            else -> return false
+        }
+        val rtc = engine ?: return false
+        return try {
+            rtc.stopScreenCapture()
+            rtc.startScreenCapture(createCaptureParameters(width)) == 0
+        } catch (error: Exception) {
+            Log.e(TAG, "Unable to change screen capture resolution", error)
+            false
+        }
     }
 
     private fun startForegroundCompat(message: String) {
