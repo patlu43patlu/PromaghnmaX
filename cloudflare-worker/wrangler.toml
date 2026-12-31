@@ -1,0 +1,16 @@
+name = "promagh-nmax-token"
+main = "src/index.ts"
+compatibility_date = "2025-11-25"
+keep_vars = true
+
+[vars]
+FIREBASE_PROJECT_ID = "promagh"
+
+# LIVEKIT_1_URL is managed in the Cloudflare Dashboard.
+# keep_vars = true preserves Dashboard-managed variables during Wrangler deployments.
+# Store LIVEKIT_1_KEY and LIVEKIT_1_SECRET as encrypted Worker secrets.
+
+[[d1_databases]]
+binding = "LIVEKIT_CONFIG_DB"
+database_name = "promagh-livekit-config"
+database_id = "33d7d38f-5c31-4b72-9b15-f89b2ffb581e"
