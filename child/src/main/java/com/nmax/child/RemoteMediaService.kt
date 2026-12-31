@@ -94,6 +94,7 @@ class RemoteMediaService : LifecycleService() {
     private var pendingCameraSwitches = 0
     private var commandListener: ListenerRegistration? = null
     private var lastCommandAt = 0L
+    private var lastAgoraStandbyRearmAt = 0L
     private var activeCameraSessionId: String? = null
     private var lastAudioCommandAt = 0L
     private var lastResolutionCommandAt = 0L
@@ -281,7 +282,13 @@ class RemoteMediaService : LifecycleService() {
                 // Agora's dedicated camera FGS returns to standby after a normal
                 // stop. Re-arm it from this already-running camera FGS so the next
                 // Parent request still works while the Child screen is locked.
-                if (command == "stop" && RemoteCameraSessionId.isAgora(commandSessionId)) {
+                val agoraStopAt = commandTimestamp?.let {
+                    it.seconds * 1_000_000_000L + it.nanoseconds
+                } ?: 0L
+                if (command == "stop" &&
+                    RemoteCameraSessionId.isAgora(commandSessionId) &&
+                    agoraStopAt > lastAgoraStandbyRearmAt) {
+                    lastAgoraStandbyRearmAt = agoraStopAt
                     scope.launch {
                         delay(900L)
                         if (NmaxPreferences.get(this@RemoteMediaService)
