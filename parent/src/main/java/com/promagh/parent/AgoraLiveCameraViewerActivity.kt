@@ -103,8 +103,8 @@ class AgoraLiveCameraViewerActivity : Activity() {
         }
         resolutionButton.setOnClickListener { showResolutionPopup() }
         videoContainer.addView(resolutionButton, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
-            topMargin = dp(12)
-            marginEnd = dp(12)
+            topMargin = dp(8)
+            marginEnd = dp(8)
         })
         liveControls = LiveCameraControls(
             activity = this,
@@ -121,9 +121,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
         )
         controlsBar = liveControls.create()
         root.addView(controlsBar)
-        videoContainer.setOnClickListener {
-            if (isFullscreen) setFullscreen(false)
-        }
+        videoContainer.setOnClickListener { toggleFullscreenControls() }
         setContentView(root)
 
         val code = pairingCode
@@ -157,7 +155,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
                             attachRemoteVideo(uid)
                             sendResolutionCommand(code, selectedResolution)
                             liveControls.setEnabled(true)
-                            showStatus("Kamera tarjet sedang diterima.")
+                            showStatus("")
                         }
                     }
 
@@ -258,7 +256,7 @@ class AgoraLiveCameraViewerActivity : Activity() {
     private fun attachRemoteVideo(uid: Int) {
         remoteSurface?.let { videoContainer.removeView(it) }
         val surface = SurfaceView(this).apply {
-            setOnClickListener { if (isFullscreen) setFullscreen(false) }
+            setOnClickListener { toggleFullscreenControls() }
         }
         remoteSurface = surface
         remoteUid = uid
@@ -331,6 +329,26 @@ class AgoraLiveCameraViewerActivity : Activity() {
     }
 
 
+    /** Di layar penuh, ketuk gambar untuk memunculkan atau menyembunyikan tombol. */
+    private fun toggleFullscreenControls() {
+        if (!isFullscreen) return
+        controlsBar.visibility =
+            if (controlsBar.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+    }
+
+    /** Di layar penuh tombol menumpang di atas video, supaya ukuran gambar tidak berubah. */
+    private fun placeControls(overlay: Boolean) {
+        val root = videoContainer.parent as LinearLayout
+        (controlsBar.parent as android.view.ViewGroup).removeView(controlsBar)
+        val params = if (overlay) {
+            FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
+        } else {
+            LinearLayout.LayoutParams(-1, -2)
+        }
+        params.setMargins(dp(14), dp(8), dp(14), dp(if (overlay) 24 else 12))
+        if (overlay) videoContainer.addView(controlsBar, params) else root.addView(controlsBar, params)
+    }
+
     private fun setFullscreen(enabled: Boolean) {
         isFullscreen = enabled
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -344,11 +362,12 @@ class AgoraLiveCameraViewerActivity : Activity() {
         }
         applyRenderMode()
         headerView.visibility = if (enabled) View.GONE else View.VISIBLE
-        status.visibility = if (enabled) View.GONE else View.VISIBLE
+        status.visibility = if (enabled || status.text.isEmpty()) View.GONE else View.VISIBLE
+        placeControls(enabled)
         controlsBar.visibility = if (enabled) View.GONE else View.VISIBLE
         resolutionPopup?.dismiss()
         // Tombol resolusi tetap terlihat; di layar penuh diturunkan agar tidak kena poni.
-        (resolutionButton.layoutParams as FrameLayout.LayoutParams).topMargin = dp(if (enabled) 36 else 12)
+        (resolutionButton.layoutParams as FrameLayout.LayoutParams).topMargin = dp(if (enabled) 12 else 12)
         resolutionButton.requestLayout()
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = if (enabled) {
@@ -372,7 +391,10 @@ class AgoraLiveCameraViewerActivity : Activity() {
     }
 
     private fun showStatus(message: String) {
-        if (::status.isInitialized) status.text = message
+        if (::status.isInitialized) {
+            status.text = message
+            status.visibility = if (message.isEmpty()) View.GONE else View.VISIBLE
+        }
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
