@@ -25,7 +25,7 @@ class LiveCameraControls(
     private var zoom = "1.0"
     private var audioOn = false
     private var flashOn = false
-    private var frontCamera = false
+    private var frontCamera = true
     private var enabled = false
     private lateinit var bar: LinearLayout
     private lateinit var zoomValue: TextView
@@ -66,6 +66,7 @@ class LiveCameraControls(
         }
         addIcon(Kind.FULL, "Layar penuh") { onFullscreen() }
         addIcon(Kind.MORE, "Kontrol lainnya") { showMore(it) }
+        updateSwitchCameraIcon()
         setEnabled(false)
         return bar
     }
@@ -117,7 +118,7 @@ class LiveCameraControls(
 
     private fun iconView(kind: Kind): ImageView = ImageView(activity).apply {
         scaleType = ImageView.ScaleType.FIT_CENTER
-        setPadding(dp(12), dp(12), dp(12), dp(12))
+        setPadding(dp(8), dp(8), dp(8), dp(8))
         setImageDrawable(LiveIcon(kind.name.lowercase()))
     }
 
@@ -159,8 +160,8 @@ class LiveCameraControls(
         audioIcon = audio
         flashIcon = flash
         // Audio di atas, flash di bawahnya.
-        panel.addView(audio, lp(dp(48), dp(48)))
-        panel.addView(flash, lp(dp(48), dp(48)).apply { topMargin = dp(8) })
+        panel.addView(audio, lp(dp(40), dp(40)))
+        panel.addView(flash, lp(dp(40), dp(40)).apply { topMargin = dp(6) })
         refreshMore()
         morePopup = LiveStyle.popup(panel).also { showAbove(it, panel, anchor) }
     }
@@ -178,7 +179,7 @@ class LiveCameraControls(
     }
 
     private fun cell(view: View) = FrameLayout(activity).apply {
-        val size = dp(48)
+        val size = dp(40)
         addView(view, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
     }
 
