@@ -168,6 +168,28 @@ import java.util.Calendar
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
+
+
+internal fun MainActivity.startRemoteCameraSessionLimit(expectedRoom: Room?) {
+    if (expectedRoom == null) return
+    if (remoteCameraSessionLimitJob?.isActive == true) return
+    remoteCameraSessionLimitJob = remoteScope.launch {
+        delay(55 * 60 * 1_000L)
+        if (remoteRoom !== expectedRoom || !remotePageOpen || remoteActiveFeature != "camera") return@launch
+        remoteStatusView?.apply {
+            visibility = View.VISIBLE
+            text = "Sesi Live Camera akan berakhir dalam 5 menit."
+        }
+        delay(5 * 60 * 1_000L)
+        if (remoteRoom !== expectedRoom || !remotePageOpen || remoteActiveFeature != "camera") return@launch
+        remoteStatusView?.text = "Batas waktu Live Camera 60 menit telah tercapai. Kamera nmaX sedang dihentikan."
+        remoteCameraPageController.showSearchPage(
+            "Batas waktu Live Camera 60 menit telah tercapai. Kamera nmaX kembali siaga.",
+            failed = true
+        )
+    }
+}
+
 internal fun MainActivity.openRemoteViewer(feature: String = "camera") {
     if (feature != "camera" && feature != "screen") return
     val code = selectedChildCode
@@ -223,6 +245,7 @@ internal fun MainActivity.openRemoteViewer(feature: String = "camera") {
                     remoteStatusView?.text = if (remoteActiveFeature == "screen") "Tampilan layar Child berhasil diterima." else "Gambar kamera Child berhasil diterima."
                     if (remoteActiveFeature == "screen") remoteStatusView?.visibility = View.GONE
                     if (remoteActiveFeature == "camera") {
+                        startRemoteCameraSessionLimit(remoteRoom)
                         remoteCameraSearchVisible = false
                         updateStatusBar(Color.BLACK, darkIcons = false)
                     }
