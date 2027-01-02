@@ -280,9 +280,9 @@ internal object RemoteTokenClient {
         preferredServerSlot: Int = 0,
         maxAttempts: Int = Int.MAX_VALUE,
         initialExcludedServerSlots: List<Int> = emptyList(),
-        attemptTimeoutMs: Long = 10_000L,
         serverSlotStart: Int = 1,
         serverSlotEnd: Int = 15,
+        attemptTimeoutMs: Long = 10_000L,
         connect: suspend (Session) -> T
     ): T {
         val excluded = linkedSetOf<Int>().apply { addAll(initialExcludedServerSlots) }
