@@ -31,6 +31,7 @@ internal class ParentNotificationReaderPage(
     private val db: FirebaseFirestore,
     private val root: LinearLayout,
     private val selectedCode: () -> String?,
+    private val sharedState: () -> SharedState,
     private val ink: Int,
     private val muted: Int,
     private val blue: Int,
@@ -151,57 +152,49 @@ internal class ParentNotificationReaderPage(
         page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(page, LinearLayout.LayoutParams(-1, -1))
 
+        // Apply the already-live notification & settings state from MainActivity
+        // instead of opening duplicate Firestore snapshot listeners.
+        onSharedStateUpdated()
+
+        // Load the app catalog once per page open instead of streaming up to 300
+        // icon documents permanently on every catalog rewrite.
         val pairing = db.collection("pairingCodes").document(code)
-        catalogRegistration = pairing.collection("notificationAppCatalog")
+        pairing.collection("notificationAppCatalog")
             .orderBy("appName", Query.Direction.ASCENDING)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null) {
-                    catalogError = "Daftar aplikasi belum dapat dimuat. Periksa aturan Firestore."
-                    renderControls()
-                    return@addSnapshotListener
-                }
+            .limit(300)
+            .get()
+            .addOnSuccessListener { snapshot ->
+                if (content == null || selectedCode() != code) return@addOnSuccessListener
                 catalogError = null
                 catalogLoaded = true
-                catalogApps = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                catalogApps = snapshot.documents.mapNotNull { doc ->
                     val name = doc.getString("appName")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                     Triple(doc.id, name, doc.getString("iconPng"))
                 }.sortedBy { it.second.lowercase() }
                 renderControls()
             }
-        settingsRegistration = pairing.collection("notificationAppSettings")
-            .addSnapshotListener { snapshot, error ->
-                if (error != null || snapshot == null) {
-                    settingsReady = false
-                    settingsError = "Pengaturan belum dapat dimuat. Periksa koneksi dan aturan Firebase."
-                    renderControls()
-                    return@addSnapshotListener
-                }
-                settingsError = null
-                enabledByPackage.clear()
-                snapshot.documents.forEach { doc ->
-                    if (doc.id != ALL_APPS_SETTING_ID) {
-                        enabledByPackage[doc.id] = doc.getBoolean("enabled") == true
-                    }
-                }
-                allAppsEnabled = snapshot.documents
-                    .firstOrNull { it.id == ALL_APPS_SETTING_ID }
-                    ?.getBoolean("enabled") == true
-                settingsReady = true
+            .addOnFailureListener {
+                if (content == null || selectedCode() != code) return@addOnFailureListener
+                catalogError = "Daftar aplikasi belum dapat dimuat. Periksa aturan Firestore."
                 renderControls()
-                markVisibleNotificationsAsRead()
             }
-        registration = pairing.collection("notifications")
-            .orderBy("postedAt", Query.Direction.DESCENDING)
-            .limit(100)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null) {
-                    showMessage("Notifikasi belum dapat dimuat. Periksa koneksi dan aturan Firebase.")
-                    return@addSnapshotListener
-                }
-                records = snapshot?.documents.orEmpty()
-                renderControls()
-                markVisibleNotificationsAsRead()
-            }
+    }
+
+    fun onSharedStateUpdated() {
+        if (content == null) return
+        val state = sharedState()
+        enabledByPackage.clear()
+        enabledByPackage.putAll(state.enabledByPackage)
+        allAppsEnabled = state.allAppsEnabled
+        settingsReady = state.settingsReady
+        settingsError = state.settingsError
+        if (state.notificationsError != null) {
+            showMessage(state.notificationsError)
+            return
+        }
+        records = state.records
+        renderControls()
+        markVisibleNotificationsAsRead()
     }
 
     private fun markVisibleNotificationsAsRead() {
@@ -900,6 +893,15 @@ internal class ParentNotificationReaderPage(
         catalogRegistration = null
         content = null
     }
+
+    data class SharedState(
+        val records: List<com.google.firebase.firestore.DocumentSnapshot>,
+        val settingsReady: Boolean,
+        val settingsError: String?,
+        val allAppsEnabled: Boolean,
+        val enabledByPackage: Map<String, Boolean>,
+        val notificationsError: String?
+    )
 
     companion object {
         private const val ALL_APPS_SETTING_ID = "_all_apps"
