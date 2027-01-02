@@ -194,7 +194,6 @@ class MainActivity : Activity() {
 
         // Stop child-side background services before clearing the local pairing state.
         stopService(Intent(this, RemoteMediaService::class.java))
-        stopService(Intent(this, AgoraLiveCameraService::class.java))
         stopService(Intent(this, ScreenMirrorService::class.java))
         stopService(Intent(this, DeviceStatusService::class.java))
 
@@ -406,11 +405,7 @@ class MainActivity : Activity() {
         })
         content.addView(card)
         content.addView(primaryButton("Periksa Izin Perangkat") { showPermissionCheck() },
-            LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(18) })
-        content.addView(secondaryButton("Konfigurasi Agora Screen Mirror") {
-            startActivity(Intent(this, AgoraScreenMirrorConfigActivity::class.java))
-        }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(10) })
-        content.addView(secondaryButton("Diagnostik koneksi nmaX") { showRecoveryDiagnostics() },
+            LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(18) })content.addView(secondaryButton("Diagnostik koneksi nmaX") { showRecoveryDiagnostics() },
             LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(10) })
         content.addView(secondaryButton("Diagnostik Live Camera") { showCameraDiagnostics() },
             LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
