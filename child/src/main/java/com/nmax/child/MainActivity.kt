@@ -405,7 +405,8 @@ class MainActivity : Activity() {
         })
         content.addView(card)
         content.addView(primaryButton("Periksa Izin Perangkat") { showPermissionCheck() },
-            LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(18) })content.addView(secondaryButton("Diagnostik koneksi nmaX") { showRecoveryDiagnostics() },
+            LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(18) })
+        content.addView(secondaryButton("Diagnostik koneksi nmaX") { showRecoveryDiagnostics() },
             LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(10) })
         content.addView(secondaryButton("Diagnostik Live Camera") { showCameraDiagnostics() },
             LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
