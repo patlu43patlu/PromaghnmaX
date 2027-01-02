@@ -40,7 +40,6 @@ internal class RemoteSessionStartupController(
         scope.launch {
             val firstSlot = preferredServerSlot().takeIf { it in 1..15 } ?: 1
             var nextSlot = firstSlot
-            var triedSlots = 0
             val deadline = android.os.SystemClock.elapsedRealtime() + CAMERA_SEARCH_WINDOW_MS
             try {
                 if (feature == "camera") onConnectionStarted()
@@ -51,12 +50,11 @@ internal class RemoteSessionStartupController(
                     // Search continuously in numeric order, wrapping 15 -> 1.
                     // The 20-second deadline covers token request, Parent join,
                     // START command, and waiting for the Child to join.
-                    while (triedSlots < 15 && connected == null) {
+                    while (connected == null) {
                         val remaining = deadline - android.os.SystemClock.elapsedRealtime()
                         if (remaining <= 0L) break
                         val slot = nextSlot
                         nextSlot = if (slot == 15) 1 else slot + 1
-                        triedSlots++
 
                         try {
                             val candidate = withTimeoutOrNull(remaining) {
@@ -94,10 +92,13 @@ internal class RemoteSessionStartupController(
                         } catch (cancelled: CancellationException) {
                             if (!kotlinx.coroutines.currentCoroutineContext().isActive) throw cancelled
                             // A slot-specific timeout/failure is local to this attempt.
+                        } catch (error: IllegalArgumentException) {
+                            throw error
                         } catch (_: Exception) {
                             // Continue with the next slot; never let one bad endpoint
                             // consume the entire search window.
                         }
+                        if (connected == null) delay(150L)
                     }
                     if (connected == null) {
                         onBatchExhausted(nextSlot)
