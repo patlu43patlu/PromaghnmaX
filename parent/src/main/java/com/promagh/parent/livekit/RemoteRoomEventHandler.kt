@@ -16,6 +16,7 @@ import livekit.org.webrtc.VideoSink
  */
 internal class RemoteRoomEventHandler(
     private val isSessionActive: (String) -> Boolean,
+    private val isCameraStartPending: () -> Boolean,
     private val getVideoTrack: () -> VideoTrack?,
     private val getFrameSink: () -> VideoSink?,
     private val setFrameSink: (VideoSink?) -> Unit,
@@ -61,7 +62,7 @@ internal class RemoteRoomEventHandler(
                     showStatus()
                     sendScreenStop(code)
                 }
-                if (feature == "camera" && isSessionActive("camera")) {
+                if (feature == "camera" && isSessionActive("camera") && !isCameraStartPending()) {
                     cameraDisconnected()
                     getVideoTrack()?.let { track -> getFrameSink()?.let { sink -> track.removeRenderer(sink) } }
                     setFrameSink(null)
@@ -78,7 +79,7 @@ internal class RemoteRoomEventHandler(
                     setStatus("Jaringan berubah. Sedang menyambungkan kembali pencerminan layar…")
                     showStatus()
                 }
-                if (feature == "camera" && isSessionActive("camera")) {
+                if (feature == "camera" && isSessionActive("camera") && !isCameraStartPending()) {
                     cameraReconnecting()
                     showCameraSearch("Koneksi ke nmaX terputus. Sesi dihentikan dan kamera tetap standby sampai Anda mencoba lagi.")
                     candidateRoom.disconnect()
