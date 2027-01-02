@@ -180,6 +180,7 @@ class MainActivity : Activity() {
     internal var remoteEventJob: Job? = null
     internal var remoteRtcStatsJob: Job? = null
     internal var remoteCameraSessionLimitJob: Job? = null
+    internal var remoteCameraSessionLimitSessionId: String? = null
     internal var cameraControlsPanel: RemoteCameraControlsPanel? = null
     internal var remoteRenderer: TextureViewRenderer? = null
     internal var remoteFrameSink: VideoSink? = null
