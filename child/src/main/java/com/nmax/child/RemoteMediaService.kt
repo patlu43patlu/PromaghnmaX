@@ -231,11 +231,22 @@ class RemoteMediaService : LifecycleService() {
                     if (commandAt > lastCommandAt) {
                         lastCommandAt = commandAt
                         when (command) {
-                            "start" -> if (System.currentTimeMillis() / 1000 - commandTimestamp.seconds < 60) beginRemoteSession(
-                                code,
-                                snapshot.getLong("remoteCameraServerSlot")?.toInt() ?: 0,
-                                commandSessionId
-                            )
+                            "start" -> if (System.currentTimeMillis() / 1000 - commandTimestamp.seconds < 60) {
+                                val expiredSessionId = NmaxPreferences.get(this@RemoteMediaService)
+                                    .getString(KEY_CAMERA_SESSION_EXPIRED_ID, null)
+                                if (expiredSessionId != commandSessionId) {
+                                    val sharedStartedAt = snapshot.getTimestamp("remoteCameraSessionStartedAt")
+                                        ?.toDate()?.time ?: commandTimestamp.toDate().time
+                                    beginRemoteSession(
+                                        code,
+                                        snapshot.getLong("remoteCameraServerSlot")?.toInt() ?: 0,
+                                        commandSessionId,
+                                        sessionStartedAtWallClockMs = sharedStartedAt
+                                    )
+                                } else {
+                                    CameraDiagnostics.record(this@RemoteMediaService, "EXPIRED_SESSION_START_IGNORED", "START lama untuk sesi yang sudah mencapai batas 60 menit diabaikan")
+                                }
+                            }
                             "stop" -> if (activeCameraSessionId == commandSessionId) stopRemoteSession()
                             "switch_camera" -> if (activeCameraSessionId == commandSessionId) switchRemoteCamera()
                             "flash_on" -> if (activeCameraSessionId == commandSessionId) setRemoteFlash(true)
@@ -435,7 +446,8 @@ class RemoteMediaService : LifecycleService() {
         code: String,
         preferredServerSlot: Int = 0,
         sessionId: String = "",
-        preserveSessionSettings: Boolean = false
+        preserveSessionSettings: Boolean = false,
+        sessionStartedAtWallClockMs: Long? = null
     ) {
         val activeSessionId = sessionId.takeIf { RemoteCameraSessionId.isLiveKit(it) }
             ?: run {
@@ -567,7 +579,7 @@ class RemoteMediaService : LifecycleService() {
                 currentCameraResolution = "540p"
                 pendingCameraPosition = null
                 remoteCameraReady = true
-                startCameraSessionLimit(code, activeSessionId)
+                startCameraSessionLimit(code, activeSessionId, sessionStartedAtWallClockMs)
                 CameraDiagnostics.record(this@RemoteMediaService, "CAMERA_READY", "video track berhasil dipublikasikan")
                 reportCameraConnectionStatus(
                     code, activeSessionId, selectedServerSlot, selectedRoomName, "ready"
@@ -1249,22 +1261,37 @@ class RemoteMediaService : LifecycleService() {
         }, ContextCompat.getMainExecutor(this))
     }
 
-    private fun startCameraSessionLimit(code: String, sessionId: String) {
+    private fun startCameraSessionLimit(
+        code: String,
+        sessionId: String,
+        sharedStartedAtWallClockMs: Long?
+    ) {
         val prefs = NmaxPreferences.get(this)
-        val now = System.currentTimeMillis()
+        val nowWallClock = System.currentTimeMillis()
+        val nowElapsed = SystemClock.elapsedRealtime()
         val storedSessionId = prefs.getString(KEY_CAMERA_SESSION_LIMIT_ID, null)
-        val storedStartedAt = prefs.getLong(KEY_CAMERA_SESSION_STARTED_AT, 0L)
-        val startedAt = if (storedSessionId == sessionId && storedStartedAt > 0L) {
-            storedStartedAt
+        val storedStartedAtWall = prefs.getLong(KEY_CAMERA_SESSION_STARTED_AT, 0L)
+        val storedStartedAtElapsed = prefs.getLong(KEY_CAMERA_SESSION_STARTED_ELAPSED, 0L)
+        val startedAtWall = if (storedSessionId == sessionId && storedStartedAtWall > 0L) {
+            storedStartedAtWall
         } else {
-            prefs.edit()
-                .putString(KEY_CAMERA_SESSION_LIMIT_ID, sessionId)
-                .putLong(KEY_CAMERA_SESSION_STARTED_AT, now)
-                .apply()
-            now
+            (sharedStartedAtWallClockMs ?: nowWallClock).coerceAtMost(nowWallClock)
         }
+        // elapsedRealtime is monotonic during this boot and survives service/process
+        // recreation. Reconnects reuse this original baseline rather than resetting it.
+        val startedAtElapsed = if (storedSessionId == sessionId &&
+            storedStartedAtElapsed in 1L..nowElapsed) {
+            storedStartedAtElapsed
+        } else {
+            (nowElapsed - (nowWallClock - startedAtWall).coerceAtLeast(0L)).coerceAtLeast(0L)
+        }
+        prefs.edit()
+            .putString(KEY_CAMERA_SESSION_LIMIT_ID, sessionId)
+            .putLong(KEY_CAMERA_SESSION_STARTED_AT, startedAtWall)
+            .putLong(KEY_CAMERA_SESSION_STARTED_ELAPSED, startedAtElapsed)
+            .apply()
         cameraSessionLimitJob?.cancel()
-        val remainingMs = (CAMERA_SESSION_LIMIT_MS - (now - startedAt)).coerceAtLeast(0L)
+        val remainingMs = (CAMERA_SESSION_LIMIT_MS - (nowElapsed - startedAtElapsed)).coerceAtLeast(0L)
         cameraSessionLimitJob = scope.launch {
             if (remainingMs > 0L) delay(remainingMs)
             if (activeCameraSessionId != sessionId || room == null || !remoteCameraReady) return@launch
@@ -1284,12 +1311,18 @@ class RemoteMediaService : LifecycleService() {
         NmaxPreferences.get(this).edit()
             .remove(KEY_CAMERA_SESSION_LIMIT_ID)
             .remove(KEY_CAMERA_SESSION_STARTED_AT)
+            .remove(KEY_CAMERA_SESSION_STARTED_ELAPSED)
             .apply()
     }
 
     private fun stopRemoteSession(sessionLimitReached: Boolean = false) {
         val stoppingSessionId = activeCameraSessionId
         activeCameraSessionId = null
+        if (sessionLimitReached && !stoppingSessionId.isNullOrBlank()) {
+            NmaxPreferences.get(this).edit()
+                .putString(KEY_CAMERA_SESSION_EXPIRED_ID, stoppingSessionId)
+                .apply()
+        }
         clearCameraSessionLimitState()
         CameraDiagnostics.record(this@RemoteMediaService, "SESSION_STOP_REQUESTED", "sesi kamera dihentikan setelah penonton terakhir keluar")
         networkRecoveryJob?.cancel()
@@ -1686,5 +1719,7 @@ class RemoteMediaService : LifecycleService() {
         private const val CAMERA_SESSION_LIMIT_MS = 60 * 60 * 1_000L
         private const val KEY_CAMERA_SESSION_LIMIT_ID = "remote_camera_session_limit_id"
         private const val KEY_CAMERA_SESSION_STARTED_AT = "remote_camera_session_started_at"
+        private const val KEY_CAMERA_SESSION_STARTED_ELAPSED = "remote_camera_session_started_elapsed"
+        private const val KEY_CAMERA_SESSION_EXPIRED_ID = "remote_camera_session_expired_id"
     }
 }
