@@ -238,9 +238,9 @@ class RemoteMediaService : LifecycleService() {
                                     ?.toDate()?.time ?: 0L
                                 val expiredSessionId = NmaxPreferences.get(this@RemoteMediaService)
                                     .getString(KEY_CAMERA_SESSION_EXPIRED_ID, null)
-                                if (commandExpiryMs > System.currentTimeMillis() &&
-                                    System.currentTimeMillis() / 1000 - commandTimestamp.seconds < 60 &&
-                                    expiredSessionId != commandSessionId) {
+                                // Expiry is evaluated against Worker time after nmaX
+                                // obtains its own authoritative time sample with the token response.
+                                if (commandExpiryMs > 0L && expiredSessionId != commandSessionId) {
                                     val sharedStartedAt = snapshot.getTimestamp("remoteCameraSessionStartedAt")
                                         ?.toDate()?.time ?: commandTimestamp.toDate().time
                                     beginRemoteSession(
@@ -466,11 +466,6 @@ class RemoteMediaService : LifecycleService() {
                 updateNotification("Sesi kamera ditolak: identitas LiveKit tidak valid.")
                 return
             }
-        if (commandExpiresAtWallClockMs != null &&
-            commandExpiresAtWallClockMs <= System.currentTimeMillis()) {
-            CameraDiagnostics.record(this@RemoteMediaService, "STALE_CAMERA_START_IGNORED", "START sudah kedaluwarsa sebelum diproses")
-            return
-        }
         // Do not open two simultaneous LiveKit audio capture paths on the same Child device.
         if (standaloneAudioRoom != null || standaloneAudioConnectJob?.isActive == true) {
             updateNotification("Live Camera tidak dapat dimulai selama Audio Satu Arah aktif.")
@@ -518,16 +513,16 @@ class RemoteMediaService : LifecycleService() {
                     feature = FEATURE_CAMERA,
                     preferredServerSlot = selectedSlot,
                     maxAttempts = 1,
-                    attemptTimeoutMs = commandExpiresAtWallClockMs
-                        ?.let { (it - System.currentTimeMillis()).coerceAtLeast(1L) }
-                        ?.let { minOf(20_000L, it) } ?: 20_000L,
+                    // The command deadline is checked with Worker time inside the
+                    // token callback; never compare it with this device's wall clock.
+                    attemptTimeoutMs = 10_000L,
                     serverSlotStart = selectedSlot,
                     serverSlotEnd = selectedSlot
                 ) { session ->
                     selectedServerSlot = session.serverSlot
                     selectedRoomName = session.room
                     if (commandExpiresAtWallClockMs != null &&
-                        !isCurrentCameraStart(code, activeSessionId, selectedServerSlot, commandExpiresAtWallClockMs)) {
+                        !isCurrentCameraStart(code, activeSessionId, selectedServerSlot, commandExpiresAtWallClockMs, session)) {
                         throw IllegalStateException("Perintah START sudah kedaluwarsa atau telah digantikan slot baru.")
                     }
                     reportCameraConnectionStatus(
@@ -570,17 +565,17 @@ class RemoteMediaService : LifecycleService() {
                         degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
                     )
                     val commandBoundConnectTimeoutMs = commandExpiresAtWallClockMs
-                        ?.let { (it - System.currentTimeMillis()).coerceAtLeast(1L) }
+                        ?.let { (it - session.estimatedServerNowMs()).coerceAtLeast(1L) }
                         ?.let { minOf(25_000L, it) } ?: 25_000L
                     try {
                         kotlinx.coroutines.withTimeout(commandBoundConnectTimeoutMs) {
                             if (commandExpiresAtWallClockMs != null &&
-                                !isCurrentCameraStart(code, activeSessionId, selectedServerSlot, commandExpiresAtWallClockMs)) {
+                                !isCurrentCameraStart(code, activeSessionId, selectedServerSlot, commandExpiresAtWallClockMs, session)) {
                                 throw IllegalStateException("Perintah START sudah tidak berlaku sebelum koneksi LiveKit.")
                             }
                             candidateRoom.connect(session.serverUrl, session.participantToken)
                             if (commandExpiresAtWallClockMs != null &&
-                                !isCurrentCameraStart(code, activeSessionId, selectedServerSlot, commandExpiresAtWallClockMs)) {
+                                !isCurrentCameraStart(code, activeSessionId, selectedServerSlot, commandExpiresAtWallClockMs, session)) {
                                 throw IllegalStateException("Perintah START digantikan saat nmaX menghubungkan LiveKit.")
                             }
                             room = candidateRoom
@@ -595,7 +590,7 @@ class RemoteMediaService : LifecycleService() {
                             // its camera track on that same LiveKit room.
                             publishCameraAtResolution("540p", initialCameraPosition)
                             if (commandExpiresAtWallClockMs != null &&
-                                !isCurrentCameraStart(code, activeSessionId, selectedServerSlot, commandExpiresAtWallClockMs)) {
+                                !isCurrentCameraStart(code, activeSessionId, selectedServerSlot, commandExpiresAtWallClockMs, session)) {
                                 throw IllegalStateException("Perintah START kedaluwarsa saat kamera sedang disiapkan.")
                             }
                         }
@@ -609,13 +604,13 @@ class RemoteMediaService : LifecycleService() {
                     }
                 }
                 if (commandExpiresAtWallClockMs != null &&
-                    !isCurrentCameraStart(code, activeSessionId, selectedServerSlot, commandExpiresAtWallClockMs)) {
+                    !isCurrentCameraStart(code, activeSessionId, selectedServerSlot, commandExpiresAtWallClockMs, session)) {
                     try { newRoom.disconnect() } catch (_: Throwable) { }
                     try { newRoom.release() } catch (_: Throwable) { }
                     throw IllegalStateException("Perintah START kedaluwarsa sebelum sesi siap.")
                 }
                 if (commandExpiresAtWallClockMs != null &&
-                    !isCurrentCameraStart(code, activeSessionId, selectedServerSlot, commandExpiresAtWallClockMs)) {
+                    !isCurrentCameraStart(code, activeSessionId, selectedServerSlot, commandExpiresAtWallClockMs, session)) {
                     try { newRoom.disconnect() } catch (_: Throwable) { }
                     try { newRoom.release() } catch (_: Throwable) { }
                     throw IllegalStateException("Perintah START tidak lagi aktif sebelum konfirmasi ready.")
@@ -707,9 +702,12 @@ class RemoteMediaService : LifecycleService() {
         code: String,
         sessionId: String,
         serverSlot: Int,
-        expiresAtWallClockMs: Long
+        expiresAtWallClockMs: Long,
+        workerSession: RemoteTokenClient.Session
     ): Boolean {
-        if (expiresAtWallClockMs <= System.currentTimeMillis() || activeCameraSessionId != sessionId) return false
+        val workerNowMs = workerSession.estimatedServerNowMs()
+        if (workerNowMs <= 0L || expiresAtWallClockMs <= workerNowMs ||
+            activeCameraSessionId != sessionId) return false
         val snapshot = FirebaseFirestore.getInstance()
             .collection("pairingCodes")
             .document(code)
@@ -721,7 +719,7 @@ class RemoteMediaService : LifecycleService() {
             snapshot.getString("remoteCameraSessionId") == sessionId &&
             snapshot.getLong("remoteCameraServerSlot")?.toInt() == serverSlot &&
             currentExpiry == expiresAtWallClockMs &&
-            currentExpiry > System.currentTimeMillis()
+            currentExpiry > workerNowMs
     }
 
     private fun reportCameraConnectionStatus(
