@@ -588,6 +588,10 @@ class RemoteMediaService : LifecycleService() {
                             // Treat a server as selected only after nmaX can publish
                             // its camera track on that same LiveKit room.
                             publishCameraAtResolution("540p", initialCameraPosition)
+                            if (commandExpiresAtWallClockMs != null &&
+                                !isCurrentCameraStart(code, activeSessionId, selectedServerSlot, commandExpiresAtWallClockMs)) {
+                                throw IllegalStateException("Perintah START kedaluwarsa saat kamera sedang disiapkan.")
+                            }
                         }
                         CameraDiagnostics.record(this@RemoteMediaService, "LIVEKIT_CONNECTED", "serverSlot=$selectedServerSlot")
                         candidateRoom
@@ -603,6 +607,12 @@ class RemoteMediaService : LifecycleService() {
                     try { newRoom.disconnect() } catch (_: Throwable) { }
                     try { newRoom.release() } catch (_: Throwable) { }
                     throw IllegalStateException("Perintah START kedaluwarsa sebelum sesi siap.")
+                }
+                if (commandExpiresAtWallClockMs != null &&
+                    !isCurrentCameraStart(code, activeSessionId, selectedServerSlot, commandExpiresAtWallClockMs)) {
+                    try { newRoom.disconnect() } catch (_: Throwable) { }
+                    try { newRoom.release() } catch (_: Throwable) { }
+                    throw IllegalStateException("Perintah START tidak lagi aktif sebelum konfirmasi ready.")
                 }
                 room = newRoom
                 currentServerSlot = selectedServerSlot
