@@ -1,0 +1,1717 @@
+diff --git a/child/src/main/java/com/nmax/child/AppBlocker.kt b/child/src/main/java/com/nmax/child/AppBlocker.kt
+index 566a77c..8f7c902 100644
+--- a/child/src/main/java/com/nmax/child/AppBlocker.kt
++++ b/child/src/main/java/com/nmax/child/AppBlocker.kt
+@@ -3,7 +3,6 @@ package com.nmax.child
+ import android.accessibilityservice.AccessibilityService
+ import android.os.SystemClock
+ import android.widget.Toast
+-import com.google.firebase.firestore.FirebaseFirestore
+ import com.google.firebase.firestore.ListenerRegistration
+ 
+ /**
+@@ -28,9 +27,8 @@ internal class AppBlocker(private val service: AccessibilityService) {
+             AppBlockPreferences.applySnapshot(service, enabled = false, apps = emptySet())
+             return
+         }
+-        listener = FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
+-            .addSnapshotListener { snapshot, error ->
+-                if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
++        listener = PairingDocObserver.subscribe(code) { snapshot, error ->
++                if (error != null || snapshot == null || !snapshot.exists()) return@subscribe
+                 val apps = (snapshot.get("blockedApps") as? List<*>)
+                     ?.filterIsInstance<String>().orEmpty().toSet()
+                 AppBlockPreferences.applySnapshot(
+diff --git a/child/src/main/java/com/nmax/child/ChildNotificationListenerService.kt b/child/src/main/java/com/nmax/child/ChildNotificationListenerService.kt
+index 2d7475f..db211fb 100644
+--- a/child/src/main/java/com/nmax/child/ChildNotificationListenerService.kt
++++ b/child/src/main/java/com/nmax/child/ChildNotificationListenerService.kt
+@@ -11,6 +11,7 @@ import android.service.notification.StatusBarNotification
+ import com.google.firebase.auth.FirebaseAuth
+ import com.google.firebase.firestore.FieldValue
+ import com.google.firebase.firestore.FirebaseFirestore
++import com.google.firebase.firestore.FirebaseFirestoreException
+ import com.google.firebase.firestore.ListenerRegistration
+ import java.io.ByteArrayOutputStream
+ import java.security.MessageDigest
+@@ -24,8 +25,9 @@ class ChildNotificationListenerService : NotificationListenerService() {
+     private val enabledPackages = mutableSetOf<String>()
+     @Volatile private var allAppsEnabled = false
+     @Volatile private var settingsReady = false
+-    @Volatile private var lastCatalogRefreshAt = 0L
+     @Volatile private var catalogRefreshInFlight = false
++    private val seenEventIds = LinkedHashSet<String>()
++    @Volatile private var seenEventIdsLoadedCode: String? = null
+ 
+     override fun onListenerConnected() {
+         super.onListenerConnected()
+@@ -50,9 +52,11 @@ class ChildNotificationListenerService : NotificationListenerService() {
+         // They describe a bundle of child notifications, not a separate message.
+         if ((sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+ 
+-        // Refresh the launchable-app catalog occasionally, without adding work to every event.
++        // Refresh the launchable-app catalog occasionally with persistent backoff.
+         val now = System.currentTimeMillis()
+-        if (now - lastCatalogRefreshAt > CATALOG_REFRESH_INTERVAL_MS) {
++        val lastRefreshAt = prefs.getLong(catalogLastRefreshKey(code), 0L)
++        val retryAfterAt = prefs.getLong(catalogRetryAfterKey(code), 0L)
++        if (now >= retryAfterAt && now - lastRefreshAt > CATALOG_REFRESH_INTERVAL_MS) {
+             publishInstalledApps(code)
+         }
+ 
+@@ -88,6 +92,7 @@ class ChildNotificationListenerService : NotificationListenerService() {
+                     "${sbn.packageName}|${sbn.key}|${sbn.postTime}|${index}|${sender}|${messageBody}"
+                 }
+                 val eventId = stableId(identity)
++                if (!markEventSeen(code, eventId)) return@forEachIndexed
+                 val payload = hashMapOf<String, Any>(
+                     "packageName" to sbn.packageName.take(180),
+                     "appName" to appName.take(100),
+@@ -98,22 +103,31 @@ class ChildNotificationListenerService : NotificationListenerService() {
+                     "read" to false,
+                     "source" to "nmax_notification_listener"
+                 )
+-                // Do not read the document here: Firestore rules intentionally
+-                // allow Child to create records but not read notification content.
+-                // Reposts with the same stable ID are rejected by create-only rules,
+-                // leaving the original record and its read state untouched.
++                // Local dedupe avoids reposting every message in a thread and piling
++                // up doomed PERMISSION_DENIED writes against create-only rules.
+                 db.collection("pairingCodes").document(code)
+                     .collection("notifications").document(eventId).set(payload)
++                    .addOnFailureListener { error ->
++                        val fsError = error as? FirebaseFirestoreException
++                        if (fsError?.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) {
++                            forgetEventSeen(code, eventId)
++                        }
++                    }
+             }
+             return
+         }
+ 
++        // Skip ongoing/progress notifications (music players, downloads, timers)
++        // whose postTime changes continuously and would flood Firestore.
++        if (sbn.isOngoing || (sbn.notification.flags and Notification.FLAG_ONGOING_EVENT) != 0) return
++
+         // Keep the existing single-record fallback for non-MessagingStyle apps.
+         val body = extractNotificationBody(sbn.notification)
+         if (body.isBlank() || isMessageCountSummary(body)) return
+         if (SECURITY_CODE_PATTERN.containsMatchIn("$title $body")) return
+ 
+-        val eventId = stableId("${sbn.packageName}|${sbn.key}|${sbn.postTime}")
++        val eventId = stableId("${sbn.packageName}|${sbn.key}|${sbn.postTime}|$title|$body")
++        if (!markEventSeen(code, eventId)) return
+         val payload = hashMapOf<String, Any>(
+             "packageName" to sbn.packageName.take(180),
+             "appName" to appName.take(100),
+@@ -126,6 +140,12 @@ class ChildNotificationListenerService : NotificationListenerService() {
+         )
+         db.collection("pairingCodes").document(code)
+             .collection("notifications").document(eventId).set(payload)
++            .addOnFailureListener { error ->
++                val fsError = error as? FirebaseFirestoreException
++                if (fsError?.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) {
++                    forgetEventSeen(code, eventId)
++                }
++            }
+     }
+ 
+     /**
+@@ -213,9 +233,13 @@ class ChildNotificationListenerService : NotificationListenerService() {
+             ?.takeIf { it.matches(Regex("^[0-9]{8}$")) }
+ 
+     private fun publishInstalledApps(code: String) {
++        val prefs = NmaxPreferences.get(this)
+         // The app catalog is private usage metadata: never publish it without consent.
+-        if (!NmaxPreferences.get(this).getBoolean("notification_reader_consent", false)) return
++        if (!prefs.getBoolean("notification_reader_consent", false)) return
+         if (auth.currentUser?.isAnonymous != true || currentPairingCode() != code) return
++        val now = System.currentTimeMillis()
++        if (now < prefs.getLong(catalogRetryAfterKey(code), 0L)) return
++        if (now - prefs.getLong(catalogLastRefreshKey(code), 0L) <= CATALOG_REFRESH_INTERVAL_MS) return
+         if (catalogRefreshInFlight) return
+         catalogRefreshInFlight = true
+ 
+@@ -247,18 +271,25 @@ class ChildNotificationListenerService : NotificationListenerService() {
+                     return@addOnSuccessListener
+                 }
+ 
++                val existingById = existing.documents.associateBy { it.id }
+                 val installedPackages = apps.mapTo(mutableSetOf()) { it.first }
+                 val staleDocuments = existing.documents.filterNot { it.id in installedPackages }
+                 val writes = mutableListOf<(com.google.firebase.firestore.WriteBatch) -> Unit>()
+ 
+                 apps.forEach { (pkg, name, iconPng) ->
+-                    writes.add { batch ->
+-                        val data = hashMapOf<String, Any>(
+-                            "appName" to name,
+-                            "updatedAt" to FieldValue.serverTimestamp()
+-                        )
+-                        if (!iconPng.isNullOrBlank()) data["iconPng"] = iconPng
+-                        batch.set(catalog.document(pkg), data)
++                    val current = existingById[pkg]
++                    val unchanged = current != null &&
++                        current.getString("appName") == name &&
++                        current.getString("iconPng").orEmpty() == iconPng.orEmpty()
++                    if (!unchanged) {
++                        writes.add { batch ->
++                            val data = hashMapOf<String, Any>(
++                                "appName" to name,
++                                "updatedAt" to FieldValue.serverTimestamp()
++                            )
++                            if (!iconPng.isNullOrBlank()) data["iconPng"] = iconPng
++                            batch.set(catalog.document(pkg), data)
++                        }
+                     }
+                 }
+                 staleDocuments.forEach { stale ->
+@@ -266,14 +297,14 @@ class ChildNotificationListenerService : NotificationListenerService() {
+                 }
+ 
+                 if (writes.isEmpty()) {
+-                    lastCatalogRefreshAt = System.currentTimeMillis()
++                    recordCatalogSuccess(code)
+                     catalogRefreshInFlight = false
+                     return@addOnSuccessListener
+                 }
+ 
+                 fun commitChunk(start: Int) {
+                     if (start >= writes.size) {
+-                        lastCatalogRefreshAt = System.currentTimeMillis()
++                        recordCatalogSuccess(code)
+                         catalogRefreshInFlight = false
+                         return
+                     }
+@@ -282,11 +313,15 @@ class ChildNotificationListenerService : NotificationListenerService() {
+                     for (index in start until end) writes[index](batch)
+                     batch.commit()
+                         .addOnSuccessListener { commitChunk(end) }
+-                        .addOnFailureListener { catalogRefreshInFlight = false }
++                        .addOnFailureListener {
++                            recordCatalogFailure(code)
++                            catalogRefreshInFlight = false
++                        }
+                 }
+                 commitChunk(0)
+             }
+             .addOnFailureListener {
++                recordCatalogFailure(code)
+                 catalogRefreshInFlight = false
+             }
+     }
+@@ -361,6 +396,70 @@ class ChildNotificationListenerService : NotificationListenerService() {
+         super.onDestroy()
+     }
+ 
++    private fun markEventSeen(code: String, eventId: String): Boolean {
++        synchronized(seenEventIds) {
++            ensureSeenEventsLoaded(code)
++            if (eventId in seenEventIds) return false
++            seenEventIds.add(eventId)
++            while (seenEventIds.size > MAX_SEEN_EVENT_IDS) {
++                val oldest = seenEventIds.iterator().next()
++                seenEventIds.remove(oldest)
++            }
++            persistSeenEvents(code)
++            return true
++        }
++    }
++
++    private fun forgetEventSeen(code: String, eventId: String) {
++        synchronized(seenEventIds) {
++            if (seenEventIdsLoadedCode != code) return
++            if (seenEventIds.remove(eventId)) {
++                persistSeenEvents(code)
++            }
++        }
++    }
++
++    private fun ensureSeenEventsLoaded(code: String) {
++        if (seenEventIdsLoadedCode == code) return
++        seenEventIds.clear()
++        seenEventIdsLoadedCode = code
++        val raw = NmaxPreferences.get(this).getString(seenEventsKey(code), "").orEmpty()
++        if (raw.isNotBlank()) {
++            raw.split(",").filter { it.isNotBlank() }.takeLast(MAX_SEEN_EVENT_IDS)
++                .forEach { seenEventIds.add(it) }
++        }
++    }
++
++    private fun persistSeenEvents(code: String) {
++        NmaxPreferences.get(this).edit()
++            .putString(seenEventsKey(code), seenEventIds.joinToString(","))
++            .apply()
++    }
++
++    private fun recordCatalogSuccess(code: String) {
++        NmaxPreferences.get(this).edit()
++            .putLong(catalogLastRefreshKey(code), System.currentTimeMillis())
++            .remove(catalogRetryAfterKey(code))
++            .remove(catalogRetryCountKey(code))
++            .apply()
++    }
++
++    private fun recordCatalogFailure(code: String) {
++        val prefs = NmaxPreferences.get(this)
++        val attempts = (prefs.getInt(catalogRetryCountKey(code), 0) + 1).coerceAtMost(8)
++        val backoffMs = (CATALOG_FAILURE_BACKOFF_BASE_MS * (1L shl (attempts - 1)))
++            .coerceAtMost(CATALOG_REFRESH_INTERVAL_MS)
++        prefs.edit()
++            .putInt(catalogRetryCountKey(code), attempts)
++            .putLong(catalogRetryAfterKey(code), System.currentTimeMillis() + backoffMs)
++            .apply()
++    }
++
++    private fun seenEventsKey(code: String) = "notif_seen_ids_$code"
++    private fun catalogLastRefreshKey(code: String) = "notif_catalog_last_refresh_$code"
++    private fun catalogRetryAfterKey(code: String) = "notif_catalog_retry_after_$code"
++    private fun catalogRetryCountKey(code: String) = "notif_catalog_retry_count_$code"
++
+     private fun stableId(value: String): String {
+         val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
+         return digest.take(16).joinToString("") { "%02x".format(it) }
+@@ -369,9 +468,11 @@ class ChildNotificationListenerService : NotificationListenerService() {
+     companion object {
+         private const val ALL_APPS_SETTING_ID = "_all_apps"
+         private const val MAX_CATALOG_APPS = 300
+-        private const val CATALOG_BATCH_SIZE = 450
++        private const val CATALOG_BATCH_SIZE = 100
++        private const val MAX_SEEN_EVENT_IDS = 400
+         private const val MAX_NOTIFICATION_BODY_CHARS = 6000
+         private const val CATALOG_REFRESH_INTERVAL_MS = 6 * 60 * 60 * 1000L
++        private const val CATALOG_FAILURE_BACKOFF_BASE_MS = 5 * 60 * 1000L
+         private val MESSAGE_COUNT_SUMMARY_PATTERN = Regex(
+             "(?i)^\\d+\\s+(?:pesan\\s+baru|new\\s+messages?)$"
+         )
+diff --git a/child/src/main/java/com/nmax/child/DeviceStatusService.kt b/child/src/main/java/com/nmax/child/DeviceStatusService.kt
+index d83fcd5..e88cf22 100644
+--- a/child/src/main/java/com/nmax/child/DeviceStatusService.kt
++++ b/child/src/main/java/com/nmax/child/DeviceStatusService.kt
+@@ -100,6 +100,7 @@ class DeviceStatusService : Service() {
+     private val remoteGalleryThumbnailMutex = Mutex()
+     private var remoteMediaConnectJob: Job? = null
+     private var lastRemoteMediaStatusError: String? = null
++    private val remoteMediaStatusSeq = java.util.concurrent.atomic.AtomicLong(0L)
+     private val tick = object : Runnable {
+         override fun run() {
+             sendStatus()
+@@ -204,12 +205,10 @@ class DeviceStatusService : Service() {
+         val code = NmaxPreferences.get(this).getString("paired_code", null)
+             ?.takeIf { it.isNotBlank() } ?: return
+         remoteScreenListener?.remove()
+-        remoteScreenListener = FirebaseFirestore.getInstance()
+-            .collection("pairingCodes").document(code)
+-            .addSnapshotListener { snapshot, error ->
+-                if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
+-                val command = snapshot.getString("remoteScreenCommand") ?: return@addSnapshotListener
+-                val timestamp = snapshot.getTimestamp("remoteScreenCommandAt") ?: return@addSnapshotListener
++        remoteScreenListener = PairingDocObserver.subscribe(code) { snapshot, error ->
++                if (error != null || snapshot == null || !snapshot.exists()) return@subscribe
++                val command = snapshot.getString("remoteScreenCommand") ?: return@subscribe
++                val timestamp = snapshot.getTimestamp("remoteScreenCommandAt") ?: return@subscribe
+                 val commandAt = timestamp.seconds * 1_000_000_000L + timestamp.nanoseconds
+                 if (!hasInitialRemoteScreenSnapshot) {
+                     hasInitialRemoteScreenSnapshot = true
+@@ -218,9 +217,9 @@ class DeviceStatusService : Service() {
+                     if (command == "screen_on" && ageMs in 0..REMOTE_SCREEN_REQUEST_MAX_AGE_MS) {
+                         showRemoteScreenRequestNotification()
+                     }
+-                    return@addSnapshotListener
++                    return@subscribe
+                 }
+-                if (commandAt <= lastRemoteScreenCommandAt) return@addSnapshotListener
++                if (commandAt <= lastRemoteScreenCommandAt) return@subscribe
+                 lastRemoteScreenCommandAt = commandAt
+                 if (command == "screen_on") {
+                     showRemoteScreenRequestNotification()
+@@ -239,12 +238,10 @@ class DeviceStatusService : Service() {
+         val code = NmaxPreferences.get(this).getString("paired_code", null)
+             ?.takeIf { it.isNotBlank() } ?: return
+         remoteCameraListener?.remove()
+-        remoteCameraListener = FirebaseFirestore.getInstance()
+-            .collection("pairingCodes").document(code)
+-            .addSnapshotListener { snapshot, error ->
+-                if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
+-                val command = snapshot.getString("remoteCameraCommand") ?: return@addSnapshotListener
+-                val timestamp = snapshot.getTimestamp("remoteCameraCommandAt") ?: return@addSnapshotListener
++        remoteCameraListener = PairingDocObserver.subscribe(code) { snapshot, error ->
++                if (error != null || snapshot == null || !snapshot.exists()) return@subscribe
++                val command = snapshot.getString("remoteCameraCommand") ?: return@subscribe
++                val timestamp = snapshot.getTimestamp("remoteCameraCommandAt") ?: return@subscribe
+                 val commandAt = timestamp.seconds * 1_000_000_000L + timestamp.nanoseconds
+                 if (!hasInitialRemoteCameraSnapshot) {
+                     hasInitialRemoteCameraSnapshot = true
+@@ -259,9 +256,9 @@ class DeviceStatusService : Service() {
+                             )
+                         }
+                     }
+-                    return@addSnapshotListener
++                    return@subscribe
+                 }
+-                if (commandAt <= lastRemoteCameraCommandAt) return@addSnapshotListener
++                if (commandAt <= lastRemoteCameraCommandAt) return@subscribe
+                 lastRemoteCameraCommandAt = commandAt
+                 val sessionId = snapshot.getString("remoteCameraSessionId").orEmpty()
+                 if (command == "start") {
+@@ -279,9 +276,7 @@ class DeviceStatusService : Service() {
+         val code = NmaxPreferences.get(this).getString("paired_code", null)
+             ?.takeIf { it.isNotBlank() } ?: return
+         remoteMediaListener?.remove()
+-        remoteMediaListener = FirebaseFirestore.getInstance()
+-            .collection("pairingCodes").document(code)
+-            .addSnapshotListener { snapshot, error ->
++        remoteMediaListener = PairingDocObserver.subscribe(code) { snapshot, error ->
+                 if (error != null) {
+                     val firestoreError = error as? FirebaseFirestoreException
+                     recordRemoteMediaDiagnostic(
+@@ -289,17 +284,17 @@ class DeviceStatusService : Service() {
+                         "code=${firestoreError?.code ?: error.javaClass.simpleName}; message=${error.localizedMessage ?: "tanpa detail"}"
+                     )
+                     Log.e("nmaX-RemoteMedia", "Listener perintah Remote Media gagal membaca Firestore", error)
+-                    return@addSnapshotListener
++                    return@subscribe
+                 }
+                 if (snapshot == null || !snapshot.exists()) {
+                     recordRemoteMediaDiagnostic(
+                         "NMAX_REMOTE_MEDIA_FIRESTORE_SNAPSHOT_EMPTY",
+                         "snapshotNull=${snapshot == null}; exists=${snapshot?.exists()}"
+                     )
+-                    return@addSnapshotListener
++                    return@subscribe
+                 }
+-                val command = snapshot.getString("remoteMediaCommand") ?: return@addSnapshotListener
+-                val timestamp = snapshot.getTimestamp("remoteMediaCommandAt") ?: return@addSnapshotListener
++                val command = snapshot.getString("remoteMediaCommand") ?: return@subscribe
++                val timestamp = snapshot.getTimestamp("remoteMediaCommandAt") ?: return@subscribe
+                 val commandAt = timestamp.seconds * 1_000_000_000L + timestamp.nanoseconds
+                 val prefs = NmaxPreferences.get(this)
+                 if (!hasInitialRemoteMediaSnapshot) {
+@@ -314,9 +309,9 @@ class DeviceStatusService : Service() {
+                         prefs.edit().putLong("remote_media_last_command_at", commandAt).apply()
+                         handleRemoteMediaCommand(code, snapshot)
+                     }
+-                    return@addSnapshotListener
++                    return@subscribe
+                 }
+-                if (commandAt <= lastRemoteMediaCommandAt) return@addSnapshotListener
++                if (commandAt <= lastRemoteMediaCommandAt) return@subscribe
+                 lastRemoteMediaCommandAt = commandAt
+                 prefs.edit().putLong("remote_media_last_command_at", commandAt).apply()
+                 handleRemoteMediaCommand(code, snapshot)
+@@ -332,10 +327,8 @@ class DeviceStatusService : Service() {
+         val code = NmaxPreferences.get(this).getString("paired_code", null)
+             ?.takeIf { it.isNotBlank() } ?: return
+         appBlockListener?.remove()
+-        appBlockListener = FirebaseFirestore.getInstance()
+-            .collection("pairingCodes").document(code)
+-            .addSnapshotListener { snapshot, error ->
+-                if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
++        appBlockListener = PairingDocObserver.subscribe(code) { snapshot, error ->
++                if (error != null || snapshot == null || !snapshot.exists()) return@subscribe
+                 val apps = (snapshot.get("blockedApps") as? List<*>)
+                     ?.filterIsInstance<String>()?.toSet().orEmpty()
+                 AppBlockPreferences.applySnapshot(
+@@ -1104,13 +1097,14 @@ class DeviceStatusService : Service() {
+     }
+ 
+     private suspend fun updateRemoteMediaStatus(code: String, status: String, message: String): Boolean {
++        val seq = remoteMediaStatusSeq.incrementAndGet()
+         val document = FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
+         var lastError: Exception? = null
+ 
+-        // Retry only transient transport/backend failures. Permission and authentication
+-        // errors are deterministic and must be surfaced immediately, not disguised as
+-        // a weak network connection.
++        // Retry only transient transport/backend failures. Stop immediately if a
++        // newer status update supersedes this one to avoid piling stale writes.
+         for (attempt in 1..4) {
++            if (remoteMediaStatusSeq.get() != seq) return false
+             try {
+                 document.update(
+                     mapOf(
+@@ -1140,8 +1134,8 @@ class DeviceStatusService : Service() {
+                         "code=${firestoreError?.code ?: error.javaClass.simpleName}): ${error.localizedMessage}",
+                     error
+                 )
+-                if (!retryable || attempt == 4) break
+-                delay(750L * (1L shl (attempt - 1)))
++                if (!retryable || attempt == 4 || remoteMediaStatusSeq.get() != seq) break
++                delay(1_000L * (1L shl (attempt - 1)))
+             }
+         }
+ 
+@@ -1468,23 +1462,26 @@ class DeviceStatusService : Service() {
+                     val prefs = NmaxPreferences.get(this@DeviceStatusService)
+                     // Versioned key forces an initial icon-inclusive inventory upload.
+                     // Incomplete icon uploads are retried no more often than every 15 minutes.
+-                    val installedAppsSignatureKey = "installed_apps_icon_signature_v2_$code"
+-                    val installedAppsRetryAtKey = "installed_apps_icon_retry_at_v1_$code"
+-                    val signatureChanged = installedAppsSignature != prefs.getString(installedAppsSignatureKey, null)
+-                    val retryDue = System.currentTimeMillis() -
+-                        prefs.getLong(installedAppsRetryAtKey, 0L) >= 15 * 60 * 1000L
++                    val installedAppsSignatureKey = "installed_apps_icon_signature_v3_$code"
++                    val installedAppsRetryAtKey = "installed_apps_icon_retry_at_v2_$code"
++                    val recentAppsSignatureKey = "recent_apps_signature_v2_$code"
++                    val signatureChanged = installedAppsSignature != null &&
++                        installedAppsSignature != prefs.getString(installedAppsSignatureKey, null)
++                    val lastRetryAt = prefs.getLong(installedAppsRetryAtKey, 0L)
++                    val retryDue = lastRetryAt > 0L &&
++                        System.currentTimeMillis() - lastRetryAt >= 15 * 60 * 1000L
+                     var installedAppsIconsComplete = true
++                    var installedAppsPayload: List<Map<String, Any>>? = null
+                     if (installedApps != null && (signatureChanged || retryDue)) {
+                         // Give every installed app the same share of the aggregate
+-                        // Base64 budget. Unused space from small icons is deliberately
+-                        // not reassigned to later apps, so list order cannot affect
+-                        // the maximum icon size allocated to an app.
++                        // Base64 budget. Stored in `deviceData/installedApps` so the
++                        // 30-second heartbeat on `pairingCodes/{code}` stays tiny.
+                         val perAppIconBudget = if (installedApps.isNotEmpty()) {
+                             maxInstalledAppIconPayloadChars / installedApps.size
+                         } else {
+                             0
+                         }
+-                        update["installedApps"] = installedApps.map { app ->
++                        installedAppsPayload = installedApps.take(MAX_INSTALLED_APPS).map { app ->
+                             val packageName = (app["packageName"] as? String).orEmpty()
+                             val iconPng = if (packageName.isNotBlank() && perAppIconBudget > 0) {
+                                 encodeInstalledAppIcon(packageName, perAppIconBudget)
+@@ -1502,24 +1499,43 @@ class DeviceStatusService : Service() {
+                             }
+                         }
+                     }
+-                    if (recentApps != null &&
+-                        recentAppsSignature != prefs.getString("recent_apps_signature", null)) {
+-                        update["recentApps"] = recentApps
+-                    }
++                    val recentAppsChanged = recentApps != null &&
++                        recentAppsSignature != prefs.getString(recentAppsSignatureKey, null)
+ 
+-                    // Menunggu write selesai (await) alih-alih fire-and-forget, agar
+-                    // guard statusSyncJob?.isActive di atas benar-benar mencegah
+-                    // heartbeat berikutnya menumpuk write baru di atas write yang
+-                    // belum selesai (terutama saat offline/koneksi lambat).
++                    // Wait for all writes to finish (.await()) so statusSyncJob?.isActive
++                    // prevents stacking new heartbeat writes while offline or slow.
+                     try {
+-                        FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
+-                            .update(update).await()
++                        val pairingRef = FirebaseFirestore.getInstance()
++                            .collection("pairingCodes").document(code)
++                        val deviceDataRef = pairingRef.collection("deviceData")
++                        var wroteInstalledApps = false
++                        var wroteRecentApps = false
++
++                        if (installedAppsPayload != null) {
++                            deviceDataRef.document("installedApps").set(
++                                hashMapOf<String, Any>(
++                                    "items" to installedAppsPayload,
++                                    "updatedAt" to FieldValue.serverTimestamp()
++                                )
++                            ).await()
++                            update["installedAppsUpdatedAt"] = FieldValue.serverTimestamp()
++                            wroteInstalledApps = true
++                        }
++                        if (recentAppsChanged && recentApps != null) {
++                            deviceDataRef.document("recentApps").set(
++                                hashMapOf<String, Any>(
++                                    "items" to recentApps.take(10),
++                                    "updatedAt" to FieldValue.serverTimestamp()
++                                )
++                            ).await()
++                            update["recentAppsUpdatedAt"] = FieldValue.serverTimestamp()
++                            wroteRecentApps = true
++                        }
++
++                        pairingRef.update(update).await()
+                         recordDiag("heartbeat_success")
+                         prefs.edit().apply {
+-                            if (installedAppsSignature != null && update.containsKey("installedApps")) {
+-                                // Remember which inventory was attempted, even when partial;
+-                                // retryDue below controls the next attempt without hammering
+-                                // Firestore or repeatedly encoding icons every heartbeat.
++                            if (wroteInstalledApps && installedAppsSignature != null) {
+                                 putString(installedAppsSignatureKey, installedAppsSignature)
+                                 if (installedAppsIconsComplete) {
+                                     remove(installedAppsRetryAtKey)
+@@ -1527,10 +1543,10 @@ class DeviceStatusService : Service() {
+                                     putLong(installedAppsRetryAtKey, System.currentTimeMillis())
+                                 }
+                             }
+-                            if (recentAppsSignature != null) {
+-                                putString("recent_apps_signature", recentAppsSignature)
++                            if (wroteRecentApps && recentAppsSignature != null) {
++                                putString(recentAppsSignatureKey, recentAppsSignature)
+                             }
+-                        }
++                        }.apply()
+                         updateNotification("Status berhasil dikirim ke Parent")
+                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                         throw cancelled
+@@ -1600,6 +1616,7 @@ class DeviceStatusService : Service() {
+                     { it.second.lowercase() },
+                     { it.first.packageName }
+                 ))
++                .take(MAX_INSTALLED_APPS)
+                 .toList()
+ 
+             val sourceSignature = candidates.joinToString("|") {
+@@ -1917,6 +1934,7 @@ class DeviceStatusService : Service() {
+         private const val REMOTE_MEDIA_CLEANUP_INTERVAL_MS = 15 * 60 * 1000L
+         private const val MAX_RECENT_APP_ICON_BASE64_CHARS = 12 * 1024
+         private const val APP_ICON_BATCH_SIZE = 40
++        private const val MAX_INSTALLED_APPS = 500
+ 
+     }
+ }
+diff --git a/child/src/main/java/com/nmax/child/MainActivity.kt b/child/src/main/java/com/nmax/child/MainActivity.kt
+index 7bae218..f60c65b 100644
+--- a/child/src/main/java/com/nmax/child/MainActivity.kt
++++ b/child/src/main/java/com/nmax/child/MainActivity.kt
+@@ -171,9 +171,8 @@ class MainActivity : Activity() {
+ 
+     internal fun observePairingRelease(code: String) {
+         pairingListener?.remove()
+-        pairingListener = db.collection("pairingCodes").document(code)
+-            .addSnapshotListener { snapshot, error ->
+-                if (error != null || handlingUnpair) return@addSnapshotListener
++        pairingListener = PairingDocObserver.subscribe(code) { snapshot, error ->
++                if (error != null || handlingUnpair) return@subscribe
+                 val stillPaired = snapshot != null && snapshot.exists() &&
+                     snapshot.getString("status") == "connected" &&
+                     snapshot.getString("childUid") == auth.currentUser?.uid
+diff --git a/child/src/main/java/com/nmax/child/PairingDocObserver.kt b/child/src/main/java/com/nmax/child/PairingDocObserver.kt
+new file mode 100644
+index 0000000..b5d0fd4
+--- /dev/null
++++ b/child/src/main/java/com/nmax/child/PairingDocObserver.kt
+@@ -0,0 +1,82 @@
++package com.nmax.child
++
++import com.google.firebase.firestore.DocumentSnapshot
++import com.google.firebase.firestore.FirebaseFirestore
++import com.google.firebase.firestore.FirebaseFirestoreException
++import com.google.firebase.firestore.ListenerRegistration
++
++/**
++ * Shared single-document listener hub for `pairingCodes/{code}` on the Child app.
++ *
++ * Consolidates multiple service/activity listeners into exactly one Firestore
++ * snapshot subscription per active pairing code, reducing read fan-out and
++ * duplicate listener overhead.
++ */
++internal object PairingDocObserver {
++    private val lock = Any()
++    private var activeCode: String? = null
++    private var registration: ListenerRegistration? = null
++    private var lastSnapshot: DocumentSnapshot? = null
++    private var lastError: FirebaseFirestoreException? = null
++    private val callbacks = linkedSetOf<(DocumentSnapshot?, FirebaseFirestoreException?) -> Unit>()
++
++    fun subscribe(
++        code: String,
++        listener: (DocumentSnapshot?, FirebaseFirestoreException?) -> Unit
++    ): ListenerRegistration {
++        var replaySnapshot: DocumentSnapshot? = null
++        var replayError: FirebaseFirestoreException? = null
++        var shouldReplay = false
++
++        synchronized(lock) {
++            if (activeCode != code) {
++                registration?.remove()
++                registration = null
++                activeCode = code
++                lastSnapshot = null
++                lastError = null
++                callbacks.clear()
++            } else {
++                replaySnapshot = lastSnapshot
++                replayError = lastError
++                shouldReplay = replaySnapshot != null || replayError != null
++            }
++
++            callbacks.add(listener)
++
++            if (registration == null) {
++                registration = FirebaseFirestore.getInstance()
++                    .collection("pairingCodes")
++                    .document(code)
++                    .addSnapshotListener { snapshot, error ->
++                        val targets = synchronized(lock) {
++                            if (activeCode != code) return@addSnapshotListener
++                            lastSnapshot = snapshot
++                            lastError = error
++                            callbacks.toList()
++                        }
++                        targets.forEach { cb -> cb(snapshot, error) }
++                    }
++            }
++        }
++
++        if (shouldReplay) {
++            listener(replaySnapshot, replayError)
++        }
++
++        return object : ListenerRegistration {
++            override fun remove() {
++                synchronized(lock) {
++                    callbacks.remove(listener)
++                    if (callbacks.isEmpty() && activeCode == code) {
++                        registration?.remove()
++                        registration = null
++                        activeCode = null
++                        lastSnapshot = null
++                        lastError = null
++                    }
++                }
++            }
++        }
++    }
++}
+diff --git a/child/src/main/java/com/nmax/child/RemoteMediaService.kt b/child/src/main/java/com/nmax/child/RemoteMediaService.kt
+index 5ba7532..e311108 100644
+--- a/child/src/main/java/com/nmax/child/RemoteMediaService.kt
++++ b/child/src/main/java/com/nmax/child/RemoteMediaService.kt
+@@ -183,14 +183,12 @@ class RemoteMediaService : LifecycleService() {
+         }
+ 
+         commandListener?.remove()
+-        commandListener = FirebaseFirestore.getInstance()
+-            .collection("pairingCodes").document(code)
+-            .addSnapshotListener { snapshot, error ->
++        commandListener = PairingDocObserver.subscribe(code) { snapshot, error ->
+                 if (error != null) {
+                     updateNotification("Mode siaga: koneksi perintah terputus. Menunggu tersambung kembali.")
+-                    return@addSnapshotListener
++                    return@subscribe
+                 }
+-                if (snapshot == null || !snapshot.exists()) return@addSnapshotListener
++                if (snapshot == null || !snapshot.exists()) return@subscribe
+ 
+                 // Standalone one-way audio is isolated from Live Camera's microphone toggle.
+                 val standaloneAudioCommand = snapshot.getString("remoteAudioSessionCommand")
+diff --git a/child/src/main/java/com/nmax/child/RemoteScreenControlBus.kt b/child/src/main/java/com/nmax/child/RemoteScreenControlBus.kt
+new file mode 100644
+index 0000000..290dfaa
+--- /dev/null
++++ b/child/src/main/java/com/nmax/child/RemoteScreenControlBus.kt
+@@ -0,0 +1,30 @@
++package com.nmax.child
++
++/**
++ * In-process bridge that forwards real-time remote touch/navigation commands
++ * received over LiveKit DataChannel in ScreenMirrorService straight to
++ * RemoteTouchAccessibilityService without touching Firestore.
++ */
++internal object RemoteScreenControlBus {
++    data class Command(
++        val type: String,
++        val startX: Int = 0,
++        val startY: Int = 0,
++        val endX: Int = 0,
++        val endY: Int = 0,
++        val durationMs: Long = 100L
++    )
++
++    @Volatile
++    private var handler: ((Command) -> Unit)? = null
++
++    fun setHandler(listener: ((Command) -> Unit)?) {
++        handler = listener
++    }
++
++    fun dispatch(command: Command): Boolean {
++        val current = handler ?: return false
++        current(command)
++        return true
++    }
++}
+diff --git a/child/src/main/java/com/nmax/child/RemoteTouchAccessibilityService.kt b/child/src/main/java/com/nmax/child/RemoteTouchAccessibilityService.kt
+index 211de31..319e165 100644
+--- a/child/src/main/java/com/nmax/child/RemoteTouchAccessibilityService.kt
++++ b/child/src/main/java/com/nmax/child/RemoteTouchAccessibilityService.kt
+@@ -6,7 +6,6 @@ import android.content.Intent
+ import android.graphics.Path
+ import android.view.accessibility.AccessibilityEvent
+ import android.view.accessibility.AccessibilityNodeInfo
+-import com.google.firebase.firestore.FirebaseFirestore
+ import com.google.firebase.firestore.ListenerRegistration
+ import android.content.SharedPreferences
+ 
+@@ -36,6 +35,20 @@ class RemoteTouchAccessibilityService : AccessibilityService() {
+             if (key == "paired_code") attachPairingListener()
+         }
+         preferences.registerOnSharedPreferenceChangeListener(pairingPreferenceListener)
++        RemoteScreenControlBus.setHandler { command ->
++            when (command.type) {
++                "back" -> performGlobalAction(GLOBAL_ACTION_BACK)
++                "home" -> performGlobalAction(GLOBAL_ACTION_HOME)
++                "recent" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
++                "tap", "swipe" -> performRemoteGesture(
++                    command.startX,
++                    command.startY,
++                    command.endX,
++                    command.endY,
++                    command.durationMs.coerceIn(80L, 900L)
++                )
++            }
++        }
+         attachPairingListener()
+     }
+ 
+@@ -52,31 +65,30 @@ class RemoteTouchAccessibilityService : AccessibilityService() {
+         val code = pairingPreferences?.getString("paired_code", null)
+             ?.takeIf { it.isNotBlank() } ?: return
+ 
+-        listener = FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
+-            .addSnapshotListener { snapshot, error ->
+-                if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
+-                val command = snapshot.getString("remoteTouchCommand") ?: return@addSnapshotListener
+-                val timestamp = snapshot.getTimestamp("remoteTouchCommandAt") ?: return@addSnapshotListener
++        listener = PairingDocObserver.subscribe(code) { snapshot, error ->
++                if (error != null || snapshot == null || !snapshot.exists()) return@subscribe
++                val command = snapshot.getString("remoteTouchCommand") ?: return@subscribe
++                val timestamp = snapshot.getTimestamp("remoteTouchCommandAt") ?: return@subscribe
+                 val commandAt = timestamp.seconds * 1_000_000_000L + timestamp.nanoseconds
+                 if (!hasInitialTouchSnapshot) {
+                     hasInitialTouchSnapshot = true
+                     lastCommandAt = commandAt
+-                    return@addSnapshotListener
++                    return@subscribe
+                 }
+-                if (commandAt <= lastCommandAt) return@addSnapshotListener
++                if (commandAt <= lastCommandAt) return@subscribe
+                 lastCommandAt = commandAt
+-                if (snapshot.getString("remoteScreenCommand") != "screen_on") return@addSnapshotListener
++                if (snapshot.getString("remoteScreenCommand") != "screen_on") return@subscribe
+                 when (command) {
+-                    "back" -> { performGlobalAction(GLOBAL_ACTION_BACK); return@addSnapshotListener }
+-                    "home" -> { performGlobalAction(GLOBAL_ACTION_HOME); return@addSnapshotListener }
+-                    "recent" -> { performGlobalAction(GLOBAL_ACTION_RECENTS); return@addSnapshotListener }
++                    "back" -> { performGlobalAction(GLOBAL_ACTION_BACK); return@subscribe }
++                    "home" -> { performGlobalAction(GLOBAL_ACTION_HOME); return@subscribe }
++                    "recent" -> { performGlobalAction(GLOBAL_ACTION_RECENTS); return@subscribe }
+                 }
+-                if (command != "tap" && command != "swipe") return@addSnapshotListener
++                if (command != "tap" && command != "swipe") return@subscribe
+ 
+-                val startX = (snapshot.getLong("remoteTouchStartX") ?: return@addSnapshotListener).toInt()
+-                val startY = (snapshot.getLong("remoteTouchStartY") ?: return@addSnapshotListener).toInt()
+-                val endX = (snapshot.getLong("remoteTouchEndX") ?: return@addSnapshotListener).toInt()
+-                val endY = (snapshot.getLong("remoteTouchEndY") ?: return@addSnapshotListener).toInt()
++                val startX = (snapshot.getLong("remoteTouchStartX") ?: return@subscribe).toInt()
++                val startY = (snapshot.getLong("remoteTouchStartY") ?: return@subscribe).toInt()
++                val endX = (snapshot.getLong("remoteTouchEndX") ?: return@subscribe).toInt()
++                val endY = (snapshot.getLong("remoteTouchEndY") ?: return@subscribe).toInt()
+                 val duration = (snapshot.getLong("remoteTouchDurationMs") ?: 180L).coerceIn(80L, 900L)
+                 performRemoteGesture(startX, startY, endX, endY, duration)
+             }
+@@ -396,6 +408,7 @@ class RemoteTouchAccessibilityService : AccessibilityService() {
+     override fun onInterrupt() = Unit
+ 
+     override fun onDestroy() {
++        RemoteScreenControlBus.setHandler(null)
+         appBlocker.stop()
+         listener?.remove()
+         listener = null
+diff --git a/child/src/main/java/com/nmax/child/ScreenMirrorService.kt b/child/src/main/java/com/nmax/child/ScreenMirrorService.kt
+index fd2e31f..18c6dfc 100644
+--- a/child/src/main/java/com/nmax/child/ScreenMirrorService.kt
++++ b/child/src/main/java/com/nmax/child/ScreenMirrorService.kt
+@@ -26,7 +26,10 @@ import io.livekit.android.LiveKitOverrides
+ import io.livekit.android.audio.NoAudioHandler
+ import livekit.org.webrtc.audio.JavaAudioDeviceModule
+ import io.livekit.android.audio.ScreenAudioCapturer
++import io.livekit.android.events.RoomEvent
++import io.livekit.android.events.collect
+ import io.livekit.android.room.Room
++import org.json.JSONObject
+ import io.livekit.android.room.track.LocalScreencastVideoTrack
+ import io.livekit.android.room.track.LocalAudioTrack
+ import io.livekit.android.room.track.Track
+@@ -56,6 +59,8 @@ class ScreenMirrorService : Service() {
+     private var screenStateReceiver: BroadcastReceiver? = null
+     private var screenAudioCapturer: ScreenAudioCapturer? = null
+     private var roomEventJob: kotlinx.coroutines.Job? = null
++    private var dataChannelJob: kotlinx.coroutines.Job? = null
++    private var lastReportedScreenState: String? = null
+     private val publicationMutex = Mutex()
+     @Volatile private var screenRequested = false
+     @Volatile private var projectionCaptureReady = false
+@@ -110,6 +115,7 @@ class ScreenMirrorService : Service() {
+                 }
+                 room = newRoom
+                 observeRoomConnection(newRoom)
++                observeScreenControlData(newRoom)
+                 val track = newRoom.localParticipant.createScreencastTrack(
+                     name = "nmaX Screen",
+                     mediaProjectionPermissionResultData = resultData,
+@@ -226,10 +232,14 @@ class ScreenMirrorService : Service() {
+             power?.isInteractive == false -> "screen_off"
+             else -> "unlocked"
+         }
++        if (state == lastReportedScreenState) return
++        lastReportedScreenState = state
+         FirebaseFirestore.getInstance().collection("pairingCodes").document(code).update(mapOf(
+             "screenDeviceState" to state,
+             "screenDeviceStateAt" to FieldValue.serverTimestamp()
+-        ))
++        )).addOnFailureListener {
++            if (lastReportedScreenState == state) lastReportedScreenState = null
++        }
+     }
+ 
+     private fun listenForParentCommands(code: String) {
+@@ -239,11 +249,10 @@ class ScreenMirrorService : Service() {
+         var lastResolutionCommandAt = 0L
+         var lastAudioCommandAt = 0L
+         var lastVolumeCommandAt = 0L
+-        commandListener = FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
+-            .addSnapshotListener { snapshot, error ->
++        commandListener = PairingDocObserver.subscribe(code) { snapshot, error ->
+                 if (error != null || snapshot == null || !snapshot.exists()) {
+                     if (error != null) updateNotification("Pencerminan siap, menunggu koneksi perintah.")
+-                    return@addSnapshotListener
++                    return@subscribe
+                 }
+                 val audioCommand = snapshot.getString("remoteScreenAudioCommand")
+                 val audioTimestamp = snapshot.getTimestamp("remoteScreenAudioCommandAt")
+@@ -282,16 +291,16 @@ class ScreenMirrorService : Service() {
+                 }
+                 val command = snapshot.getString("remoteScreenCommand")
+                 val timestamp = snapshot.getTimestamp("remoteScreenCommandAt")
+-                if (command == null || timestamp == null) return@addSnapshotListener
++                if (command == null || timestamp == null) return@subscribe
+                 val commandAt = timestamp.seconds * 1_000_000_000L + timestamp.nanoseconds
+                 if (firstSnapshot) {
+                     firstSnapshot = false
+                     lastCommandAt = commandAt
+                     val recent = System.currentTimeMillis() - timestamp.toDate().time < 90_000L
+                     if (command == "screen_on" && recent) publishScreen()
+-                    return@addSnapshotListener
++                    return@subscribe
+                 }
+-                if (commandAt <= lastCommandAt) return@addSnapshotListener
++                if (commandAt <= lastCommandAt) return@subscribe
+                 lastCommandAt = commandAt
+                 when (command) {
+                     "screen_on" -> publishScreen()
+@@ -417,6 +426,37 @@ class ScreenMirrorService : Service() {
+         }
+     }
+ 
++    private fun observeScreenControlData(activeRoom: Room) {
++        dataChannelJob?.cancel()
++        dataChannelJob = scope.launch {
++            activeRoom.events.collect { event ->
++                if (event is RoomEvent.DataReceived && event.topic == SCREEN_CONTROL_TOPIC) {
++                    val text = try { event.data.toString(Charsets.UTF_8) } catch (_: Throwable) { return@collect }
++                    try {
++                        val json = JSONObject(text)
++                        when (val type = json.optString("type")) {
++                            "volume_up" -> adjustMediaVolume(true)
++                            "volume_down" -> adjustMediaVolume(false)
++                            "back", "home", "recent" -> RemoteScreenControlBus.dispatch(
++                                RemoteScreenControlBus.Command(type = type)
++                            )
++                            "tap", "swipe" -> RemoteScreenControlBus.dispatch(
++                                RemoteScreenControlBus.Command(
++                                    type = type,
++                                    startX = json.optInt("startX"),
++                                    startY = json.optInt("startY"),
++                                    endX = json.optInt("endX"),
++                                    endY = json.optInt("endY"),
++                                    durationMs = json.optLong("durationMs", 100L)
++                                )
++                            )
++                        }
++                    } catch (_: Throwable) { }
++                }
++            }
++        }
++    }
++
+     private fun observeRoomConnection(activeRoom: Room) {
+         roomEventJob?.cancel()
+         roomEventJob = scope.launch {
+@@ -656,6 +696,9 @@ class ScreenMirrorService : Service() {
+         commandListener = null
+         roomEventJob?.cancel()
+         roomEventJob = null
++        dataChannelJob?.cancel()
++        dataChannelJob = null
++        lastReportedScreenState = null
+         screenRequested = false
+         screenStateReceiver?.let { receiver -> try { unregisterReceiver(receiver) } catch (_: Throwable) {} }
+         screenStateReceiver = null
+@@ -683,6 +726,7 @@ class ScreenMirrorService : Service() {
+     override fun onBind(intent: Intent): IBinder? = null
+ 
+     companion object {
++        private const val SCREEN_CONTROL_TOPIC = "promagh-screen-control"
+         @Volatile private var instance: ScreenMirrorService? = null
+ 
+         /**
+diff --git a/cloudflare-worker/src/index.ts b/cloudflare-worker/src/index.ts
+index d404eed..a2f7bc3 100644
+--- a/cloudflare-worker/src/index.ts
++++ b/cloudflare-worker/src/index.ts
+@@ -335,7 +335,7 @@ export default {
+       return json({ error: "role_not_allowed" }, 403);
+     }
+ 
+-    const documentUrl = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/pairingCodes/${code}`;
++    const documentUrl = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/pairingCodes/${code}?mask.fieldPaths=parentUid&mask.fieldPaths=childUid&mask.fieldPaths=status&mask.fieldPaths=isLocked`;
+     const documentResponse = await fetch(documentUrl, {
+       headers: { authorization: `Bearer ${match[1]}` }
+     });
+diff --git a/firestore.rules b/firestore.rules
+index 176bb07..ed765d1 100644
+--- a/firestore.rules
++++ b/firestore.rules
+@@ -376,7 +376,8 @@ service cloud.firestore {
+             'usageAccessEnabled','cameraPermissionEnabled','microphonePermissionEnabled',
+             'locationPermissionEnabled','backgroundLocationEnabled','mediaAccessEnabled',
+             'overlayPermissionEnabled','exactAlarmEnabled','batteryOptimizationExempt',
+-            'networkType','networkName','wifiName','recentApps','installedApps'
++            'networkType','networkName','wifiName','recentApps','installedApps',
++            'recentAppsUpdatedAt','installedAppsUpdatedAt'
+           ])
+           && request.resource.data.lastStatusAt == request.time
+           && (
+@@ -393,6 +394,14 @@ service cloud.firestore {
+               && request.resource.data.installedApps.size() <= 500
+             )
+           )
++          && (
++            !changed.hasAny(['recentAppsUpdatedAt'])
++            || request.resource.data.recentAppsUpdatedAt == request.time
++          )
++          && (
++            !changed.hasAny(['installedAppsUpdatedAt'])
++            || request.resource.data.installedAppsUpdatedAt == request.time
++          )
+           && (
+             !changed.hasAny(['batteryPercent'])
+             || (
+@@ -847,7 +856,8 @@ service cloud.firestore {
+           'usageAccessEnabled','cameraPermissionEnabled','microphonePermissionEnabled',
+           'locationPermissionEnabled','backgroundLocationEnabled','mediaAccessEnabled',
+           'overlayPermissionEnabled','exactAlarmEnabled','batteryOptimizationExempt',
+-          'networkType','networkName','wifiName','recentApps'
++          'networkType','networkName','wifiName','recentApps','installedApps',
++          'recentAppsUpdatedAt','installedAppsUpdatedAt'
+         ])
+         && childCanUpdateHeartbeat()
+       ) || (
+@@ -913,6 +923,48 @@ service cloud.firestore {
+         )
+       );
+ 
++      // ===================================================
++      // DEVICE DATA (SPLIT HEAVY APP INVENTORIES)
++      // ===================================================
++
++      match /deviceData/{docId} {
++        function pairedChildCanWriteDeviceData() {
++          return exists(codePath(code))
++            && isChild()
++            && get(codePath(code)).data.status == 'connected'
++            && get(codePath(code)).data.childUid == request.auth.uid;
++        }
++
++        function pairedParentCanReadDeviceData() {
++          return exists(codePath(code))
++            && isParent()
++            && get(codePath(code)).data.status == 'connected'
++            && (
++              get(codePath(code)).data.parentUid == request.auth.uid
++              || (
++                get(codePath(code)).data.isLocked != true
++                && isFamilyMember(get(codePath(code)).data.parentUid)
++              )
++            );
++        }
++
++        allow get: if pairedParentCanReadDeviceData() || pairedChildCanWriteDeviceData();
++        allow list: if false;
++
++        allow create, update: if pairedChildCanWriteDeviceData()
++          && docId in ['recentApps', 'installedApps']
++          && request.resource.data.keys().hasAll(['items', 'updatedAt'])
++          && request.resource.data.keys().hasOnly(['items', 'updatedAt'])
++          && request.resource.data.items is list
++          && (
++            (docId == 'recentApps' && request.resource.data.items.size() <= 10)
++            || (docId == 'installedApps' && request.resource.data.items.size() <= 500)
++          )
++          && request.resource.data.updatedAt == request.time;
++
++        allow delete: if false;
++      }
++
+       // ===================================================
+       // NOTIFICATION READER
+       // ===================================================
+diff --git a/parent/src/main/java/com/promagh/parent/AppBlockManager.kt b/parent/src/main/java/com/promagh/parent/AppBlockManager.kt
+index d334caf..ff412f1 100644
+--- a/parent/src/main/java/com/promagh/parent/AppBlockManager.kt
++++ b/parent/src/main/java/com/promagh/parent/AppBlockManager.kt
+@@ -73,25 +73,36 @@ internal fun MainActivity.openAppManagement() {
+             val names = linkedMapOf<String, String>()
+             val iconPngByPackage = mutableMapOf<String, String>()
+             val iconVersionByPackage = mutableMapOf<String, String>()
+-            // Prefer the complete installed launcher inventory. Older children
+-            // fall back to recentApps until they publish installedApps.
++            // Prefer the split `deviceData/installedApps` document; fall back to
++            // legacy root fields for older Child APKs.
+             val installedApps = snapshot.get("installedApps") as? List<*>
+                 ?: snapshot.get("recentApps") as? List<*>
+                 ?: emptyList<Any>()
+-            installedApps.forEach { item ->
+-                val app = item as? Map<*, *> ?: return@forEach
+-                val packageName = app["packageName"] as? String ?: return@forEach
+-                if (packageName.isNotBlank()) {
+-                    names[packageName] = (app["appName"] as? String)
+-                        ?.takeIf { it.isNotBlank() } ?: packageName
++            fun populateInventory(items: List<*>): Boolean {
++                var changed = false
++                items.forEach { item ->
++                    val app = item as? Map<*, *> ?: return@forEach
++                    val packageName = (app["packageName"] as? String)?.takeIf { it.isNotBlank() }
++                        ?: return@forEach
++                    val nextName = (app["appName"] as? String)?.takeIf { it.isNotBlank() }
++                        ?: packageName
++                    if (names[packageName] != nextName) {
++                        names[packageName] = nextName
++                        changed = true
++                    }
+                     (app["iconPng"] as? String)?.takeIf { it.isNotBlank() }?.let {
+-                        iconPngByPackage[packageName] = it
++                        if (iconPngByPackage[packageName] != it) {
++                            iconPngByPackage[packageName] = it
++                            changed = true
++                        }
+                     }
+                     (app["iconVersion"] as? String)?.let {
+                         iconVersionByPackage[packageName] = it
+                     }
+                 }
++                return changed
+             }
++            populateInventory(installedApps)
+             val installedPackages = names.keys.toMutableSet()
+             // Previously blocked packages remain available even when uninstalled.
+             blocked.forEach { if (it !in names) names[it] = it }
+@@ -373,11 +384,13 @@ internal fun MainActivity.openAppManagement() {
+                 .create()
+             dialog.show()
+             stylePromaghDialog(dialog)
+-            val installedAppsRegistration = document.addSnapshotListener { latest, error ->
+-                if (error != null || latest == null || !latest.exists() || !dialog.isShowing) {
+-                    return@addSnapshotListener
+-                }
+-                val latestApps = latest.get("installedApps") as? List<*> ?: return@addSnapshotListener
++            val installedAppsRegistration = document.collection("deviceData")
++                .document("installedApps")
++                .addSnapshotListener { latest, error ->
++                    if (error != null || latest == null || !latest.exists() || !dialog.isShowing) {
++                        return@addSnapshotListener
++                    }
++                    val latestApps = latest.get("items") as? List<*> ?: return@addSnapshotListener
+                 val nextNames = linkedMapOf<String, String>()
+                 val nextIcons = mutableMapOf<String, String>()
+                 val nextVersions = mutableMapOf<String, String>()
+diff --git a/parent/src/main/java/com/promagh/parent/MainActivity.kt b/parent/src/main/java/com/promagh/parent/MainActivity.kt
+index 87ad17d..80654e1 100644
+--- a/parent/src/main/java/com/promagh/parent/MainActivity.kt
++++ b/parent/src/main/java/com/promagh/parent/MainActivity.kt
+@@ -310,12 +310,33 @@ class MainActivity : Activity() {
+     }
+     internal var notificationUnreadListener: ListenerRegistration? = null
+     internal var notificationSettingsListener: ListenerRegistration? = null
++    internal var cachedNotificationDocs: List<com.google.firebase.firestore.DocumentSnapshot> = emptyList()
++    internal var cachedNotificationSettingsReady: Boolean = false
++    internal var cachedNotificationSettingsError: String? = null
++    internal var cachedNotificationAllAppsEnabled: Boolean = false
++    internal var cachedNotificationEnabledByPackage: Map<String, Boolean> = emptyMap()
++    internal var cachedNotificationError: String? = null
+     internal val parentNotificationReaderPage by lazy {
+-        ParentNotificationReaderPage(activity = this, db = db, root = root,
+-            selectedCode = { selectedChildCode }, ink = ink, muted = muted, blue = blue,
++        ParentNotificationReaderPage(
++            activity = this,
++            db = db,
++            root = root,
++            selectedCode = { selectedChildCode },
++            sharedState = {
++                ParentNotificationReaderPage.SharedState(
++                    records = cachedNotificationDocs,
++                    settingsReady = cachedNotificationSettingsReady,
++                    settingsError = cachedNotificationSettingsError,
++                    allAppsEnabled = cachedNotificationAllAppsEnabled,
++                    enabledByPackage = cachedNotificationEnabledByPackage,
++                    notificationsError = cachedNotificationError
++                )
++            },
++            ink = ink, muted = muted, blue = blue,
+             dp = ::dp, rounded = { color, radius -> rounded(color, radius) },
+             label = { value, size, color, bold -> label(value, size, color, bold) },
+-            onClose = { notificationReaderPageOpen = false; dashboardEntrancePending = true; showDashboard() })
++            onClose = { notificationReaderPageOpen = false; dashboardEntrancePending = true; showDashboard() }
++        )
+     }
+ 
+     internal fun openParentNotificationReader() {
+@@ -337,18 +358,24 @@ class MainActivity : Activity() {
+         notificationSettingsListener?.remove()
+         notificationSettingsListener = null
+         parentUnreadNotificationCount = 0
++        cachedNotificationDocs = emptyList()
++        cachedNotificationSettingsReady = false
++        cachedNotificationSettingsError = null
++        cachedNotificationAllAppsEnabled = false
++        cachedNotificationEnabledByPackage = emptyMap()
++        cachedNotificationError = null
+         val code = selectedChildCode ?: return
+         val pairing = db.collection("pairingCodes").document(code)
+-        var unreadDocuments: List<com.google.firebase.firestore.DocumentSnapshot> = emptyList()
+-        var settingsLoaded = false
+-        var allAppsSelected = false
+-        var selectedPackages = emptySet<String>()
+ 
+         fun refreshUnreadBadge() {
+-            if (!settingsLoaded) return
+-            val next = unreadDocuments.count { doc ->
++            if (notificationReaderPageOpen) {
++                runOnUiThread { parentNotificationReaderPage.onSharedStateUpdated() }
++            }
++            if (!cachedNotificationSettingsReady) return
++            val selectedPackages = cachedNotificationEnabledByPackage.filterValues { it }.keys
++            val next = cachedNotificationDocs.count { doc ->
+                 doc.getBoolean("read") == false &&
+-                    (allAppsSelected || doc.getString("packageName") in selectedPackages)
++                    (cachedNotificationAllAppsEnabled || doc.getString("packageName") in selectedPackages)
+             }
+             if (parentUnreadNotificationCount == next) return
+             parentUnreadNotificationCount = next
+@@ -357,42 +384,48 @@ class MainActivity : Activity() {
+             }
+         }
+ 
+-        // The badge must count only unread notifications allowed by the current app selection.
++        // Single shared listener for notification app settings (badge + reader page).
+         notificationSettingsListener = pairing.collection("notificationAppSettings")
+             .addSnapshotListener { snapshot, error ->
+                 if (error != null || snapshot == null) {
+-                    // A settings-listener failure must never rebuild the whole dashboard.
+-                    // Firestore may retry this callback repeatedly; rebuilding the view tree
+-                    // here can continuously interrupt touch handling across every dashboard item.
+-                    settingsLoaded = false
++                    cachedNotificationSettingsReady = false
++                    cachedNotificationSettingsError =
++                        "Pengaturan belum dapat dimuat. Periksa koneksi dan aturan Firebase."
+                     parentUnreadNotificationCount = 0
+                     runOnUiThread {
+                         notificationBadgeView?.let { com.promagh.parent.ui.updateNotificationBadge(0, it) }
++                        if (notificationReaderPageOpen) parentNotificationReaderPage.onSharedStateUpdated()
+                     }
+                     return@addSnapshotListener
+                 }
+-                allAppsSelected = snapshot.documents
++                val enabledMap = mutableMapOf<String, Boolean>()
++                snapshot.documents.forEach { doc ->
++                    if (doc.id != "_all_apps") {
++                        enabledMap[doc.id] = doc.getBoolean("enabled") == true
++                    }
++                }
++                cachedNotificationSettingsError = null
++                cachedNotificationEnabledByPackage = enabledMap
++                cachedNotificationAllAppsEnabled = snapshot.documents
+                     .firstOrNull { it.id == "_all_apps" }?.getBoolean("enabled") == true
+-                selectedPackages = snapshot.documents
+-                    .filter { it.id != "_all_apps" && it.getBoolean("enabled") == true }
+-                    .map { it.id }
+-                    .toSet()
+-                settingsLoaded = true
++                cachedNotificationSettingsReady = true
+                 refreshUnreadBadge()
+             }
+ 
+-        // Match the notification page's exact 100 newest records so the badge
+-        // reflects unread items that are actually present in the visible list.
++        // Single shared listener for the 100 newest notifications (badge + reader page).
+         notificationUnreadListener = pairing.collection("notifications")
+             .orderBy("postedAt", Query.Direction.DESCENDING)
+             .limit(100)
+             .addSnapshotListener { snapshot, error ->
+                 if (error != null || snapshot == null) {
+-                    unreadDocuments = emptyList()
++                    cachedNotificationDocs = emptyList()
++                    cachedNotificationError =
++                        "Notifikasi belum dapat dimuat. Periksa koneksi dan aturan Firebase."
+                     refreshUnreadBadge()
+                     return@addSnapshotListener
+                 }
+-                unreadDocuments = snapshot.documents
++                cachedNotificationError = null
++                cachedNotificationDocs = snapshot.documents
+                 refreshUnreadBadge()
+             }
+     }
+diff --git a/parent/src/main/java/com/promagh/parent/ParentChildStatusListener.kt b/parent/src/main/java/com/promagh/parent/ParentChildStatusListener.kt
+index cf3979b..bf82440 100644
+--- a/parent/src/main/java/com/promagh/parent/ParentChildStatusListener.kt
++++ b/parent/src/main/java/com/promagh/parent/ParentChildStatusListener.kt
+@@ -1,6 +1,7 @@
+ package com.promagh.parent
+ 
+ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
++import com.google.firebase.firestore.DocumentSnapshot
+ import com.google.firebase.firestore.FirebaseFirestore
+ import com.google.firebase.firestore.FirebaseFirestoreException
+ import com.google.firebase.firestore.ListenerRegistration
+@@ -19,7 +20,18 @@ internal class ParentChildStatusListener(
+         String, String, Boolean, String, String, String, List<RecentApp>, Boolean
+     ) -> Unit
+ ) {
++    private var lastRecentAppsCode: String? = null
++    private var lastRecentAppsUpdatedAt: Long = -1L
++    private var cachedRecentApps: List<RecentApp> = emptyList()
++    private var recentAppsFetchInFlight = false
++
+     fun listen(code: String, refresh: SwipeRefreshLayout?): ListenerRegistration {
++        if (lastRecentAppsCode != code) {
++            lastRecentAppsCode = code
++            lastRecentAppsUpdatedAt = -1L
++            cachedRecentApps = emptyList()
++            recentAppsFetchInFlight = false
++        }
+         return db.collection("pairingCodes").document(code)
+             .addSnapshotListener { doc, error ->
+                 if (error != null) {
+@@ -52,21 +64,56 @@ internal class ParentChildStatusListener(
+                 val network = doc.getString("networkType") ?: "Offline"
+                 val operator = doc.getString("networkName") ?: ""
+                 val wifi = doc.getString("wifiName") ?: ""
+-                val apps = (doc.get("recentApps") as? List<*>)?.mapNotNull { item ->
+-                    val app = item as? Map<*, *> ?: return@mapNotNull null
+-                    val appName = app["appName"] as? String ?: return@mapNotNull null
+-                    val packageName = app["packageName"] as? String ?: return@mapNotNull null
+-                    val icon = app["appIcon"] as? String ?: ""
+-                    val lastUsedAt = app["lastUsedAt"] as? Long ?: 0L
+-                    if (appName.isBlank() || packageName.isBlank()) null
+-                    else RecentApp(appName, packageName, icon, lastUsedAt)
+-                }?.distinctBy { it.packageName }?.take(10) ?: emptyList()
+                 val last = doc.getTimestamp("lastStatusAt")?.toDate()?.time ?: 0L
+                 val online = doc.getString("status") == "connected" &&
+                     last > 0L && System.currentTimeMillis() - last < 120_000L &&
+                     network != "Offline"
+-                onChildStatus(name, battery, charging, network, operator, wifi, apps, online)
++
++                val subcollectionUpdatedAt = doc.getTimestamp("recentAppsUpdatedAt")?.let {
++                    it.seconds * 1_000_000_000L + it.nanoseconds
++                }
++                val legacyApps = parseRecentApps(doc.get("recentApps") as? List<*>)
++                val currentApps = if (cachedRecentApps.isNotEmpty()) cachedRecentApps else legacyApps
++                onChildStatus(name, battery, charging, network, operator, wifi, currentApps, online)
+                 refresh?.isRefreshing = false
++
++                // Fetch `deviceData/recentApps` only when its lightweight timestamp changes
++                // (or on initial attach), keeping heartbeat snapshots tiny.
++                val versionToFetch = subcollectionUpdatedAt ?: 0L
++                if (!recentAppsFetchInFlight &&
++                    (lastRecentAppsUpdatedAt == -1L ||
++                        (subcollectionUpdatedAt != null && versionToFetch != lastRecentAppsUpdatedAt))) {
++                    recentAppsFetchInFlight = true
++                    db.collection("pairingCodes").document(code)
++                        .collection("deviceData").document("recentApps")
++                        .get()
++                        .addOnSuccessListener { recentDoc ->
++                            recentAppsFetchInFlight = false
++                            if (lastRecentAppsCode != code) return@addOnSuccessListener
++                            if (recentDoc.exists()) {
++                                val parsed = parseRecentApps(recentDoc.get("items") as? List<*>)
++                                cachedRecentApps = parsed
++                                lastRecentAppsUpdatedAt = versionToFetch
++                                onChildStatus(name, battery, charging, network, operator, wifi, parsed, online)
++                            } else {
++                                lastRecentAppsUpdatedAt = versionToFetch
++                            }
++                        }
++                        .addOnFailureListener {
++                            recentAppsFetchInFlight = false
++                        }
++                }
+             }
+     }
++
++    private fun parseRecentApps(raw: List<*>?): List<RecentApp> =
++        raw?.mapNotNull { item ->
++            val app = item as? Map<*, *> ?: return@mapNotNull null
++            val appName = app["appName"] as? String ?: return@mapNotNull null
++            val packageName = app["packageName"] as? String ?: return@mapNotNull null
++            val icon = app["appIcon"] as? String ?: ""
++            val lastUsedAt = app["lastUsedAt"] as? Long ?: 0L
++            if (appName.isBlank() || packageName.isBlank()) null
++            else RecentApp(appName, packageName, icon, lastUsedAt)
++        }?.distinctBy { it.packageName }?.take(10) ?: emptyList()
+ }
+diff --git a/parent/src/main/java/com/promagh/parent/ParentRemoteViewer.kt b/parent/src/main/java/com/promagh/parent/ParentRemoteViewer.kt
+index b61febd..f80368c 100644
+--- a/parent/src/main/java/com/promagh/parent/ParentRemoteViewer.kt
++++ b/parent/src/main/java/com/promagh/parent/ParentRemoteViewer.kt
+@@ -325,15 +325,7 @@ internal fun MainActivity.openRemoteViewer(feature: String = "camera") {
+             icon = { kind, color -> DashboardVectorIcon(this, kind, color) },
+             label = ::label,
+             sendNavigationCommand = { command, title ->
+-                val sessionCode = remoteSessionCode
+-                if (sessionCode != null) {
+-                    db.collection("pairingCodes").document(sessionCode).update(mapOf(
+-                        "remoteTouchCommand" to command,
+-                        "remoteTouchCommandAt" to FieldValue.serverTimestamp()
+-                    )).addOnFailureListener {
+-                        remoteStatusView?.text = "Perintah " + title + " gagal dikirim: " + (it.localizedMessage ?: "coba lagi")
+-                    }
+-                }
++                remoteScreenControl.sendNavigationCommand(command, title)
+             },
+             showAudioControls = { anchor ->
+                 remoteScreenAudioPopup.show(
+diff --git a/parent/src/main/java/com/promagh/parent/ParentSessionWiring.kt b/parent/src/main/java/com/promagh/parent/ParentSessionWiring.kt
+index db3062a..aa55c40 100644
+--- a/parent/src/main/java/com/promagh/parent/ParentSessionWiring.kt
++++ b/parent/src/main/java/com/promagh/parent/ParentSessionWiring.kt
+@@ -669,6 +669,8 @@ internal fun MainActivity.createRemoteScreenControl(): RemoteScreenControl =
+     RemoteScreenControl(
+         db = db,
+         sessionCode = { remoteSessionCode },
++        activeRoom = { remoteRoom },
++        scope = remoteScope,
+         touchOverlay = { remoteTouchOverlay },
+         frameWidth = remoteFrameWidth,
+         frameHeight = remoteFrameHeight,
+diff --git a/parent/src/main/java/com/promagh/parent/livekit/RemoteScreenControl.kt b/parent/src/main/java/com/promagh/parent/livekit/RemoteScreenControl.kt
+index 77f29d9..6463874 100644
+--- a/parent/src/main/java/com/promagh/parent/livekit/RemoteScreenControl.kt
++++ b/parent/src/main/java/com/promagh/parent/livekit/RemoteScreenControl.kt
+@@ -1,10 +1,15 @@
+ package com.promagh.parent.livekit
+ 
++import android.os.SystemClock
+ import android.view.MotionEvent
+ import android.view.View
+ import android.widget.TextView
+ import com.google.firebase.firestore.FieldValue
+ import com.google.firebase.firestore.FirebaseFirestore
++import io.livekit.android.room.Room
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.launch
++import org.json.JSONObject
+ import java.util.concurrent.atomic.AtomicInteger
+ import kotlin.math.abs
+ 
+@@ -12,6 +17,8 @@ import kotlin.math.abs
+ internal class RemoteScreenControl(
+     private val db: FirebaseFirestore,
+     private val sessionCode: () -> String?,
++    private val activeRoom: () -> Room?,
++    private val scope: CoroutineScope,
+     private val touchOverlay: () -> View?,
+     private val frameWidth: AtomicInteger,
+     private val frameHeight: AtomicInteger,
+@@ -22,13 +29,14 @@ internal class RemoteScreenControl(
+     private var downX = 0f
+     private var downY = 0f
+     private var downAt = 0L
++    private var lastFallbackTouchAt = 0L
+ 
+     fun handleTouchEvent(event: MotionEvent) {
+         when (event.actionMasked) {
+             MotionEvent.ACTION_DOWN -> {
+                 downX = event.x
+                 downY = event.y
+-                downAt = android.os.SystemClock.elapsedRealtime()
++                downAt = SystemClock.elapsedRealtime()
+             }
+             MotionEvent.ACTION_UP -> {
+                 val start = normalizeTouch(downX, downY) ?: return
+@@ -36,23 +44,55 @@ internal class RemoteScreenControl(
+                 val distance = abs(start.first - end.first) + abs(start.second - end.second)
+                 val command = if (distance < 180) "tap" else "swipe"
+                 val duration = if (command == "tap") 100L
+-                    else (android.os.SystemClock.elapsedRealtime() - downAt).coerceIn(120L, 800L)
++                    else (SystemClock.elapsedRealtime() - downAt).coerceIn(120L, 800L)
+                 val code = sessionCode() ?: return
+-                db.collection("pairingCodes").document(code).update(mapOf(
+-                    "remoteTouchCommand" to command,
+-                    "remoteTouchStartX" to start.first,
+-                    "remoteTouchStartY" to start.second,
+-                    "remoteTouchEndX" to end.first,
+-                    "remoteTouchEndY" to end.second,
+-                    "remoteTouchDurationMs" to duration,
+-                    "remoteTouchCommandAt" to FieldValue.serverTimestamp()
+-                )).addOnFailureListener {
+-                    statusView()?.text = "Kendali sentuh gagal dikirim: ${it.localizedMessage}"
++                val room = activeRoom()
++                if (room != null && room.state == Room.State.CONNECTED) {
++                    val payload = JSONObject()
++                        .put("type", command)
++                        .put("startX", start.first)
++                        .put("startY", start.second)
++                        .put("endX", end.first)
++                        .put("endY", end.second)
++                        .put("durationMs", duration)
++                        .toString()
++                        .toByteArray(Charsets.UTF_8)
++                    scope.launch {
++                        val sent = runCatching {
++                            room.localParticipant.publishData(payload, topic = SCREEN_CONTROL_TOPIC).getOrThrow()
++                        }.isSuccess
++                        if (!sent) sendTouchViaFirestoreFallback(code, command, start, end, duration)
++                    }
++                } else {
++                    sendTouchViaFirestoreFallback(code, command, start, end, duration)
+                 }
+             }
+         }
+     }
+ 
++    private fun sendTouchViaFirestoreFallback(
++        code: String,
++        command: String,
++        start: Pair<Int, Int>,
++        end: Pair<Int, Int>,
++        duration: Long
++    ) {
++        val now = SystemClock.elapsedRealtime()
++        if (now - lastFallbackTouchAt < FALLBACK_TOUCH_THROTTLE_MS) return
++        lastFallbackTouchAt = now
++        db.collection("pairingCodes").document(code).update(mapOf(
++            "remoteTouchCommand" to command,
++            "remoteTouchStartX" to start.first,
++            "remoteTouchStartY" to start.second,
++            "remoteTouchEndX" to end.first,
++            "remoteTouchEndY" to end.second,
++            "remoteTouchDurationMs" to duration,
++            "remoteTouchCommandAt" to FieldValue.serverTimestamp()
++        )).addOnFailureListener {
++            statusView()?.text = "Kendali sentuh gagal dikirim: ${it.localizedMessage}"
++        }
++    }
++
+     private fun normalizeTouch(x: Float, y: Float): Pair<Int, Int>? {
+         val view = touchOverlay() ?: return null
+         if (view.width <= 0 || view.height <= 0) return null
+@@ -69,8 +109,54 @@ internal class RemoteScreenControl(
+         return (normalizedX * 10_000).toInt() to (normalizedY * 10_000).toInt()
+     }
+ 
++    fun sendNavigationCommand(command: String, title: String) {
++        val code = sessionCode() ?: return
++        val room = activeRoom()
++        if (room != null && room.state == Room.State.CONNECTED) {
++            val payload = JSONObject()
++                .put("type", command)
++                .toString()
++                .toByteArray(Charsets.UTF_8)
++            scope.launch {
++                val sent = runCatching {
++                    room.localParticipant.publishData(payload, topic = SCREEN_CONTROL_TOPIC).getOrThrow()
++                }.isSuccess
++                if (!sent) sendNavigationViaFirestoreFallback(code, command, title)
++            }
++        } else {
++            sendNavigationViaFirestoreFallback(code, command, title)
++        }
++    }
++
++    private fun sendNavigationViaFirestoreFallback(code: String, command: String, title: String) {
++        db.collection("pairingCodes").document(code).update(mapOf(
++            "remoteTouchCommand" to command,
++            "remoteTouchCommandAt" to FieldValue.serverTimestamp()
++        )).addOnFailureListener {
++            statusView()?.text = "Perintah $title gagal dikirim: ${it.localizedMessage ?: "coba lagi"}"
++        }
++    }
++
+     fun sendVolumeCommand(command: String) {
+         val code = sessionCode() ?: return
++        val room = activeRoom()
++        if (room != null && room.state == Room.State.CONNECTED) {
++            val payload = JSONObject()
++                .put("type", command)
++                .toString()
++                .toByteArray(Charsets.UTF_8)
++            scope.launch {
++                val sent = runCatching {
++                    room.localParticipant.publishData(payload, topic = SCREEN_CONTROL_TOPIC).getOrThrow()
++                }.isSuccess
++                if (!sent) sendVolumeViaFirestoreFallback(code, command)
++            }
++        } else {
++            sendVolumeViaFirestoreFallback(code, command)
++        }
++    }
++
++    private fun sendVolumeViaFirestoreFallback(code: String, command: String) {
+         db.collection("pairingCodes").document(code).update(mapOf(
+             "remoteScreenVolumeCommand" to command,
+             "remoteScreenVolumeCommandAt" to FieldValue.serverTimestamp()
+@@ -78,4 +164,9 @@ internal class RemoteScreenControl(
+             toast("Perintah volume gagal dikirim: " + (it.localizedMessage ?: "coba lagi"))
+         }
+     }
++
++    companion object {
++        const val SCREEN_CONTROL_TOPIC = "promagh-screen-control"
++        private const val FALLBACK_TOUCH_THROTTLE_MS = 250L
++    }
+ }
+diff --git a/parent/src/main/java/com/promagh/parent/ui/ParentChildDevicesManager.kt b/parent/src/main/java/com/promagh/parent/ui/ParentChildDevicesManager.kt
+index 2db1faa..4f74baa 100644
+--- a/parent/src/main/java/com/promagh/parent/ui/ParentChildDevicesManager.kt
++++ b/parent/src/main/java/com/promagh/parent/ui/ParentChildDevicesManager.kt
+@@ -25,6 +25,8 @@ internal class ParentChildDevicesManager(
+     private val onToast: (String) -> Unit,
+     private val onShowChildMenu: (String, String, Boolean) -> Unit
+ ) {
++    private val isLockedBackfillAttempted = mutableSetOf<String>()
++
+     fun load(target: LinearLayout, ownerUid: String, isOwner: Boolean) {
+         var query = db.collection("pairingCodes")
+             .whereEqualTo("parentUid", ownerUid)
+@@ -42,8 +44,11 @@ internal class ParentChildDevicesManager(
+                 val avatarId = doc.getString("avatarId")
+                 if (avatarId.isNullOrBlank()) avatarPrefs.edit().remove(doc.id).apply()
+                 else avatarPrefs.edit().putString(doc.id, avatarId).apply()
+-                if (fromServer && isOwner && doc.get("isLocked") == null) {
+-                    doc.reference.update("isLocked", false)
++                if (fromServer && isOwner && doc.get("isLocked") == null &&
++                    isLockedBackfillAttempted.add(doc.id)) {
++                    doc.reference.update("isLocked", false).addOnFailureListener {
++                        isLockedBackfillAttempted.remove(doc.id)
++                    }
+                 }
+                 val name = doc.getString("childName") ?: "Perangkat Anak"
+                 val row = LinearLayout(activity).apply {
+diff --git a/parent/src/main/java/com/promagh/parent/ui/ParentNotificationReaderPage.kt b/parent/src/main/java/com/promagh/parent/ui/ParentNotificationReaderPage.kt
+index de2d213..fd20cd0 100644
+--- a/parent/src/main/java/com/promagh/parent/ui/ParentNotificationReaderPage.kt
++++ b/parent/src/main/java/com/promagh/parent/ui/ParentNotificationReaderPage.kt
+@@ -31,6 +31,7 @@ internal class ParentNotificationReaderPage(
+     private val db: FirebaseFirestore,
+     private val root: LinearLayout,
+     private val selectedCode: () -> String?,
++    private val sharedState: () -> SharedState,
+     private val ink: Int,
+     private val muted: Int,
+     private val blue: Int,
+@@ -151,59 +152,51 @@ internal class ParentNotificationReaderPage(
+         page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+         root.addView(page, LinearLayout.LayoutParams(-1, -1))
+ 
++        // Apply the already-live notification & settings state from MainActivity
++        // instead of opening duplicate Firestore snapshot listeners.
++        onSharedStateUpdated()
++
++        // Load the app catalog once per page open instead of streaming up to 300
++        // icon documents permanently on every catalog rewrite.
+         val pairing = db.collection("pairingCodes").document(code)
+-        catalogRegistration = pairing.collection("notificationAppCatalog")
++        pairing.collection("notificationAppCatalog")
+             .orderBy("appName", Query.Direction.ASCENDING)
+-            .addSnapshotListener { snapshot, error ->
+-                if (error != null) {
+-                    catalogError = "Daftar aplikasi belum dapat dimuat. Periksa aturan Firestore."
+-                    renderControls()
+-                    return@addSnapshotListener
+-                }
++            .limit(300)
++            .get()
++            .addOnSuccessListener { snapshot ->
++                if (content == null || selectedCode() != code) return@addOnSuccessListener
+                 catalogError = null
+                 catalogLoaded = true
+-                catalogApps = snapshot?.documents.orEmpty().mapNotNull { doc ->
++                catalogApps = snapshot.documents.mapNotNull { doc ->
+                     val name = doc.getString("appName")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                     Triple(doc.id, name, doc.getString("iconPng"))
+                 }.sortedBy { it.second.lowercase() }
+                 renderControls()
+             }
+-        settingsRegistration = pairing.collection("notificationAppSettings")
+-            .addSnapshotListener { snapshot, error ->
+-                if (error != null || snapshot == null) {
+-                    settingsReady = false
+-                    settingsError = "Pengaturan belum dapat dimuat. Periksa koneksi dan aturan Firebase."
+-                    renderControls()
+-                    return@addSnapshotListener
+-                }
+-                settingsError = null
+-                enabledByPackage.clear()
+-                snapshot.documents.forEach { doc ->
+-                    if (doc.id != ALL_APPS_SETTING_ID) {
+-                        enabledByPackage[doc.id] = doc.getBoolean("enabled") == true
+-                    }
+-                }
+-                allAppsEnabled = snapshot.documents
+-                    .firstOrNull { it.id == ALL_APPS_SETTING_ID }
+-                    ?.getBoolean("enabled") == true
+-                settingsReady = true
+-                renderControls()
+-                markVisibleNotificationsAsRead()
+-            }
+-        registration = pairing.collection("notifications")
+-            .orderBy("postedAt", Query.Direction.DESCENDING)
+-            .limit(100)
+-            .addSnapshotListener { snapshot, error ->
+-                if (error != null) {
+-                    showMessage("Notifikasi belum dapat dimuat. Periksa koneksi dan aturan Firebase.")
+-                    return@addSnapshotListener
+-                }
+-                records = snapshot?.documents.orEmpty()
++            .addOnFailureListener {
++                if (content == null || selectedCode() != code) return@addOnFailureListener
++                catalogError = "Daftar aplikasi belum dapat dimuat. Periksa aturan Firestore."
+                 renderControls()
+-                markVisibleNotificationsAsRead()
+             }
+     }
+ 
++    fun onSharedStateUpdated() {
++        if (content == null) return
++        val state = sharedState()
++        enabledByPackage.clear()
++        enabledByPackage.putAll(state.enabledByPackage)
++        allAppsEnabled = state.allAppsEnabled
++        settingsReady = state.settingsReady
++        settingsError = state.settingsError
++        if (state.notificationsError != null) {
++            showMessage(state.notificationsError)
++            return
++        }
++        records = state.records
++        renderControls()
++        markVisibleNotificationsAsRead()
++    }
++
+     private fun markVisibleNotificationsAsRead() {
+         if (!settingsReady || markAllReadInProgress) return
+         val code = selectedCode()?.takeIf { it.isNotBlank() } ?: return
+@@ -901,6 +894,15 @@ internal class ParentNotificationReaderPage(
+         content = null
+     }
+ 
++    data class SharedState(
++        val records: List<com.google.firebase.firestore.DocumentSnapshot>,
++        val settingsReady: Boolean,
++        val settingsError: String?,
++        val allAppsEnabled: Boolean,
++        val enabledByPackage: Map<String, Boolean>,
++        val notificationsError: String?
++    )
++
+     companion object {
+         private const val ALL_APPS_SETTING_ID = "_all_apps"
+     }
