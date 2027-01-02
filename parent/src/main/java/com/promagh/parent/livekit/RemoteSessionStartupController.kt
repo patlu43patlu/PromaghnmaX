@@ -53,21 +53,32 @@ internal class RemoteSessionStartupController(
                     // are skipped; unknown slots remain eligible for an actual test.
                     val initialRemaining = deadline - android.os.SystemClock.elapsedRealtime()
                     val knownUnavailableSlots = if (initialRemaining > 0L) {
-                        withTimeoutOrNull(minOf(SERVER_STATUS_LOOKUP_TIMEOUT_MS, initialRemaining)) {
-                            RemoteTokenClient.getServerStatuses()
-                                .filter { it.status.lowercase() in SKIPPABLE_SERVER_STATUSES }
-                                .map { it.slot }
-                                .toSet()
-                        }.orEmpty()
+                        try {
+                            withTimeoutOrNull(minOf(SERVER_STATUS_LOOKUP_TIMEOUT_MS, initialRemaining)) {
+                                RemoteTokenClient.getServerStatuses()
+                                    .filter { it.status.lowercase() in SKIPPABLE_SERVER_STATUSES }
+                                    .map { it.slot }
+                                    .toSet()
+                            }.orEmpty()
+                        } catch (cancelled: CancellationException) {
+                            if (!kotlinx.coroutines.currentCoroutineContext().isActive) throw cancelled
+                            emptySet()
+                        } catch (_: Exception) {
+                            // If health lookup is unavailable, the Worker still rejects
+                            // unusable exact slots and the normal failover loop continues.
+                            emptySet()
+                        }
                     } else emptySet()
 
                     // One shared 20-second deadline covers status lookup, token request,
                     // Parent room connection, START delivery, and Child acknowledgement.
-                    while (connected == null) {
+                    var inspectedSlots = 0
+                    while (connected == null && inspectedSlots < 15) {
                         val remaining = deadline - android.os.SystemClock.elapsedRealtime()
                         if (remaining <= 0L) break
                         val slot = nextSlot
                         nextSlot = if (slot == 15) 1 else slot + 1
+                        inspectedSlots++
                         if (slot in knownUnavailableSlots) continue
 
                         val candidate = try {
@@ -108,9 +119,8 @@ internal class RemoteSessionStartupController(
                                 ?: throw IllegalStateException("Waktu mulai sesi kamera tidak tersedia.")
                             val remainingForChild = deadline - android.os.SystemClock.elapsedRealtime()
                             if (remainingForChild <= 0L) {
-                                throw kotlinx.coroutines.TimeoutCancellationException(
-                                    "Jendela pencarian Live Camera telah habis."
-                                )
+                                disconnectRoom(candidate)
+                                break
                             }
                             val childStatus = withTimeoutOrNull(
                                 minOf(CAMERA_CHILD_RESPONSE_TIMEOUT_MS, remainingForChild)
