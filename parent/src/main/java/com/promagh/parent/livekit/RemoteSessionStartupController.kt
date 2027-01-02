@@ -55,7 +55,7 @@ internal class RemoteSessionStartupController(
                     val knownUnavailableSlots = if (initialRemaining > 0L) {
                         try {
                             withTimeoutOrNull(minOf(SERVER_STATUS_LOOKUP_TIMEOUT_MS, initialRemaining)) {
-                                RemoteTokenClient.getServerStatuses()
+                                RemoteTokenClient.getServerStatuses(timeoutMs = minOf(SERVER_STATUS_LOOKUP_TIMEOUT_MS, initialRemaining))
                                     .filter { it.status.lowercase() in SKIPPABLE_SERVER_STATUSES }
                                     .map { it.slot }
                                     .toSet()
@@ -89,6 +89,7 @@ internal class RemoteSessionStartupController(
                                     feature = feature,
                                     preferredServerSlot = slot,
                                     maxAttempts = 1,
+                                    attemptTimeoutMs = remaining,
                                     serverSlotStart = slot,
                                     serverSlotEnd = slot
                                 ) { session ->
