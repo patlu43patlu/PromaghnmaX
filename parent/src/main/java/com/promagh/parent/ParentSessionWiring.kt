@@ -331,6 +331,8 @@ internal fun MainActivity.createRemoteSessionStartupController(): RemoteSessionS
         sendStartCommand = { code, command ->
             try {
                 db.collection("pairingCodes").document(code).update(command).await()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (error: Throwable) {
                 throw IllegalArgumentException(
                     "Perintah ke Child gagal: ${error.localizedMessage ?: "periksa koneksi dan izin Firestore."}",
