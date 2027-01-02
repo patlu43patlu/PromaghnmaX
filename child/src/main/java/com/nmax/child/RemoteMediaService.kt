@@ -231,20 +231,29 @@ class RemoteMediaService : LifecycleService() {
                     if (commandAt > lastCommandAt) {
                         lastCommandAt = commandAt
                         when (command) {
-                            "start" -> if (System.currentTimeMillis() / 1000 - commandTimestamp.seconds < 60) {
+                            "start" -> {
+                                val commandExpiryMs = snapshot.getTimestamp("remoteCameraCommandExpiresAt")
+                                    ?.toDate()?.time ?: 0L
                                 val expiredSessionId = NmaxPreferences.get(this@RemoteMediaService)
                                     .getString(KEY_CAMERA_SESSION_EXPIRED_ID, null)
-                                if (expiredSessionId != commandSessionId) {
+                                if (commandExpiryMs > System.currentTimeMillis() &&
+                                    System.currentTimeMillis() / 1000 - commandTimestamp.seconds < 60 &&
+                                    expiredSessionId != commandSessionId) {
                                     val sharedStartedAt = snapshot.getTimestamp("remoteCameraSessionStartedAt")
                                         ?.toDate()?.time ?: commandTimestamp.toDate().time
                                     beginRemoteSession(
                                         code,
                                         snapshot.getLong("remoteCameraServerSlot")?.toInt() ?: 0,
                                         commandSessionId,
-                                        sessionStartedAtWallClockMs = sharedStartedAt
+                                        sessionStartedAtWallClockMs = sharedStartedAt,
+                                        commandExpiresAtWallClockMs = commandExpiryMs
                                     )
                                 } else {
-                                    CameraDiagnostics.record(this@RemoteMediaService, "EXPIRED_SESSION_START_IGNORED", "START lama untuk sesi yang sudah mencapai batas 60 menit diabaikan")
+                                    CameraDiagnostics.record(
+                                        this@RemoteMediaService,
+                                        "STALE_CAMERA_START_IGNORED",
+                                        "START diabaikan karena kedaluwarsa, terlalu lama, atau sesi sudah berakhir"
+                                    )
                                 }
                             }
                             "stop" -> if (activeCameraSessionId == commandSessionId) stopRemoteSession()
@@ -447,13 +456,19 @@ class RemoteMediaService : LifecycleService() {
         preferredServerSlot: Int = 0,
         sessionId: String = "",
         preserveSessionSettings: Boolean = false,
-        sessionStartedAtWallClockMs: Long? = null
+        sessionStartedAtWallClockMs: Long? = null,
+        commandExpiresAtWallClockMs: Long? = null
     ) {
         val activeSessionId = sessionId.takeIf { RemoteCameraSessionId.isLiveKit(it) }
             ?: run {
                 updateNotification("Sesi kamera ditolak: identitas LiveKit tidak valid.")
                 return
             }
+        if (commandExpiresAtWallClockMs != null &&
+            commandExpiresAtWallClockMs <= System.currentTimeMillis()) {
+            CameraDiagnostics.record(this@RemoteMediaService, "STALE_CAMERA_START_IGNORED", "START sudah kedaluwarsa sebelum diproses")
+            return
+        }
         // Do not open two simultaneous LiveKit audio capture paths on the same Child device.
         if (standaloneAudioRoom != null || standaloneAudioConnectJob?.isActive == true) {
             updateNotification("Live Camera tidak dapat dimulai selama Audio Satu Arah aktif.")
@@ -507,6 +522,10 @@ class RemoteMediaService : LifecycleService() {
                 ) { session ->
                     selectedServerSlot = session.serverSlot
                     selectedRoomName = session.room
+                    if (commandExpiresAtWallClockMs != null &&
+                        !isCurrentCameraStart(code, activeSessionId, selectedServerSlot, commandExpiresAtWallClockMs)) {
+                        throw IllegalStateException("Perintah START sudah kedaluwarsa atau telah digantikan slot baru.")
+                    }
                     reportCameraConnectionStatus(
                         code, activeSessionId, selectedServerSlot, selectedRoomName, "connecting"
                     )
@@ -548,7 +567,15 @@ class RemoteMediaService : LifecycleService() {
                     )
                     try {
                         kotlinx.coroutines.withTimeout(25_000L) {
+                            if (commandExpiresAtWallClockMs != null &&
+                                !isCurrentCameraStart(code, activeSessionId, selectedServerSlot, commandExpiresAtWallClockMs)) {
+                                throw IllegalStateException("Perintah START sudah tidak berlaku sebelum koneksi LiveKit.")
+                            }
                             candidateRoom.connect(session.serverUrl, session.participantToken)
+                            if (commandExpiresAtWallClockMs != null &&
+                                !isCurrentCameraStart(code, activeSessionId, selectedServerSlot, commandExpiresAtWallClockMs)) {
+                                throw IllegalStateException("Perintah START digantikan saat nmaX menghubungkan LiveKit.")
+                            }
                             room = candidateRoom
                             candidateRoom.localParticipant.setMicrophoneEnabled(false)
                             currentCameraResolution = "540p"
@@ -569,6 +596,12 @@ class RemoteMediaService : LifecycleService() {
                         try { candidateRoom.release() } catch (_: Throwable) {}
                         throw error
                     }
+                }
+                if (commandExpiresAtWallClockMs != null &&
+                    !isCurrentCameraStart(code, activeSessionId, selectedServerSlot, commandExpiresAtWallClockMs)) {
+                    try { newRoom.disconnect() } catch (_: Throwable) { }
+                    try { newRoom.release() } catch (_: Throwable) { }
+                    throw IllegalStateException("Perintah START kedaluwarsa sebelum sesi siap.")
                 }
                 room = newRoom
                 currentServerSlot = selectedServerSlot
@@ -646,6 +679,32 @@ class RemoteMediaService : LifecycleService() {
                 if (connectJob === coroutineContext[Job]) connectJob = null
             }
         }
+    }
+
+    /**
+     * Re-reads the authoritative pairing document before publishing. This rejects a
+     * delayed START if Promagh has already advanced to another slot/session or its
+     * shared acknowledgement deadline has elapsed.
+     */
+    private suspend fun isCurrentCameraStart(
+        code: String,
+        sessionId: String,
+        serverSlot: Int,
+        expiresAtWallClockMs: Long
+    ): Boolean {
+        if (expiresAtWallClockMs <= System.currentTimeMillis() || activeCameraSessionId != sessionId) return false
+        val snapshot = FirebaseFirestore.getInstance()
+            .collection("pairingCodes")
+            .document(code)
+            .get()
+            .kotlinx.coroutines.tasks.await()
+        val currentExpiry = snapshot.getTimestamp("remoteCameraCommandExpiresAt")?.toDate()?.time ?: 0L
+        return snapshot.exists() &&
+            snapshot.getString("remoteCameraCommand") == "start" &&
+            snapshot.getString("remoteCameraSessionId") == sessionId &&
+            snapshot.getLong("remoteCameraServerSlot")?.toInt() == serverSlot &&
+            currentExpiry == expiresAtWallClockMs &&
+            currentExpiry > System.currentTimeMillis()
     }
 
     private fun reportCameraConnectionStatus(
