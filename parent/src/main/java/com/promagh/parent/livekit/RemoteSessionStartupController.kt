@@ -22,7 +22,7 @@ internal class RemoteSessionStartupController(
     private val onConnectionStarted: () -> Unit,
     private val onCameraSessionStarted: (String, Long) -> Unit,
     private val sendStartCommand: suspend (String, MutableMap<String, Any>) -> Unit,
-    private val awaitChildConnectionStatus: suspend (String, String, Int) -> String?,
+    private val awaitChildConnectionStatus: suspend (String, String, Int, () -> Long) -> String?,
     private val connectRoom: suspend (
         String,
         RemoteTokenClient.Session,
@@ -141,7 +141,7 @@ internal class RemoteSessionStartupController(
                                 )
                             val childStatus = withTimeoutOrNull(acknowledgementWindowMs) {
                                 sendStartCommand(pairingCode, command)
-                                awaitChildConnectionStatus(pairingCode, sessionId, slot)
+                                awaitChildConnectionStatus(pairingCode, sessionId, slot, sessionClock::estimatedServerNowMs)
                             }
                             if (childStatus == "ready") {
                                 connected = candidate
@@ -166,6 +166,11 @@ internal class RemoteSessionStartupController(
                         }
                     }
                     if (connected == null) {
+                        // Exhausting all 15 slots early does not end the search window.
+                        // Keep the UI in its searching state until the shared 20-second
+                        // deadline, then expose Coba Lagi through the normal failure path.
+                        val remainingSearchWindow = deadline - android.os.SystemClock.elapsedRealtime()
+                        if (remainingSearchWindow > 0L) delay(remainingSearchWindow)
                         onBatchExhausted(nextSlot)
                         val failureMessage = if (lastCameraAttemptError != null) {
                             "Server yang ditemukan belum berhasil menghubungkan nmaX. " +
