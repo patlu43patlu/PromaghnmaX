@@ -73,25 +73,36 @@ internal fun MainActivity.openAppManagement() {
             val names = linkedMapOf<String, String>()
             val iconPngByPackage = mutableMapOf<String, String>()
             val iconVersionByPackage = mutableMapOf<String, String>()
-            // Prefer the complete installed launcher inventory. Older children
-            // fall back to recentApps until they publish installedApps.
+            // Prefer the split `deviceData/installedApps` document; fall back to
+            // legacy root fields for older Child APKs.
             val installedApps = snapshot.get("installedApps") as? List<*>
                 ?: snapshot.get("recentApps") as? List<*>
                 ?: emptyList<Any>()
-            installedApps.forEach { item ->
-                val app = item as? Map<*, *> ?: return@forEach
-                val packageName = app["packageName"] as? String ?: return@forEach
-                if (packageName.isNotBlank()) {
-                    names[packageName] = (app["appName"] as? String)
-                        ?.takeIf { it.isNotBlank() } ?: packageName
+            fun populateInventory(items: List<*>): Boolean {
+                var changed = false
+                items.forEach { item ->
+                    val app = item as? Map<*, *> ?: return@forEach
+                    val packageName = (app["packageName"] as? String)?.takeIf { it.isNotBlank() }
+                        ?: return@forEach
+                    val nextName = (app["appName"] as? String)?.takeIf { it.isNotBlank() }
+                        ?: packageName
+                    if (names[packageName] != nextName) {
+                        names[packageName] = nextName
+                        changed = true
+                    }
                     (app["iconPng"] as? String)?.takeIf { it.isNotBlank() }?.let {
-                        iconPngByPackage[packageName] = it
+                        if (iconPngByPackage[packageName] != it) {
+                            iconPngByPackage[packageName] = it
+                            changed = true
+                        }
                     }
                     (app["iconVersion"] as? String)?.let {
                         iconVersionByPackage[packageName] = it
                     }
                 }
+                return changed
             }
+            populateInventory(installedApps)
             val installedPackages = names.keys.toMutableSet()
             // Previously blocked packages remain available even when uninstalled.
             blocked.forEach { if (it !in names) names[it] = it }
@@ -373,11 +384,13 @@ internal fun MainActivity.openAppManagement() {
                 .create()
             dialog.show()
             stylePromaghDialog(dialog)
-            val installedAppsRegistration = document.addSnapshotListener { latest, error ->
-                if (error != null || latest == null || !latest.exists() || !dialog.isShowing) {
-                    return@addSnapshotListener
-                }
-                val latestApps = latest.get("installedApps") as? List<*> ?: return@addSnapshotListener
+            val installedAppsRegistration = document.collection("deviceData")
+                .document("installedApps")
+                .addSnapshotListener { latest, error ->
+                    if (error != null || latest == null || !latest.exists() || !dialog.isShowing) {
+                        return@addSnapshotListener
+                    }
+                    val latestApps = latest.get("items") as? List<*> ?: return@addSnapshotListener
                 val nextNames = linkedMapOf<String, String>()
                 val nextIcons = mutableMapOf<String, String>()
                 val nextVersions = mutableMapOf<String, String>()
