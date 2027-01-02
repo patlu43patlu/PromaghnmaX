@@ -118,6 +118,15 @@ internal class ParentServerManager(
             setPadding(0, dp(2), 0, dp(2))
         }
 
+    private fun pill(view: TextView, value: String, foreground: Int, backgroundColor: Int) {
+        view.text = value
+        view.setTextColor(foreground)
+        view.background = rounded(
+            backgroundColor,
+            dp(999), dp(999), dp(999), dp(999), dp(999)
+        )
+    }
+
     private fun iosFilledButton(text: String, action: () -> Unit): View =
         TextView(context).apply {
             this.text = text
