@@ -82,6 +82,7 @@ class RemoteMediaService : LifecycleService() {
     private var roomEventsJob: Job? = null
     private var cameraViewerWaitJob: Job? = null
     private var networkRecoveryJob: Job? = null
+    private var cameraSessionLimitJob: Job? = null
     private var defaultNetworkCallback: ConnectivityManager.NetworkCallback? = null
     private var lastDefaultNetwork: Network? = null
     private var lastRoomReconnectedAt = 0L
@@ -566,6 +567,7 @@ class RemoteMediaService : LifecycleService() {
                 currentCameraResolution = "540p"
                 pendingCameraPosition = null
                 remoteCameraReady = true
+                startCameraSessionLimit(code, activeSessionId)
                 CameraDiagnostics.record(this@RemoteMediaService, "CAMERA_READY", "video track berhasil dipublikasikan")
                 reportCameraConnectionStatus(
                     code, activeSessionId, selectedServerSlot, selectedRoomName, "ready"
@@ -1247,9 +1249,48 @@ class RemoteMediaService : LifecycleService() {
         }, ContextCompat.getMainExecutor(this))
     }
 
-    private fun stopRemoteSession() {
+    private fun startCameraSessionLimit(code: String, sessionId: String) {
+        val prefs = NmaxPreferences.get(this)
+        val now = System.currentTimeMillis()
+        val storedSessionId = prefs.getString(KEY_CAMERA_SESSION_LIMIT_ID, null)
+        val storedStartedAt = prefs.getLong(KEY_CAMERA_SESSION_STARTED_AT, 0L)
+        val startedAt = if (storedSessionId == sessionId && storedStartedAt > 0L) {
+            storedStartedAt
+        } else {
+            prefs.edit()
+                .putString(KEY_CAMERA_SESSION_LIMIT_ID, sessionId)
+                .putLong(KEY_CAMERA_SESSION_STARTED_AT, now)
+                .apply()
+            now
+        }
+        cameraSessionLimitJob?.cancel()
+        val remainingMs = (CAMERA_SESSION_LIMIT_MS - (now - startedAt)).coerceAtLeast(0L)
+        cameraSessionLimitJob = scope.launch {
+            if (remainingMs > 0L) delay(remainingMs)
+            if (activeCameraSessionId != sessionId || room == null || !remoteCameraReady) return@launch
+            cameraSessionLimitJob = null
+            CameraDiagnostics.record(
+                this@RemoteMediaService,
+                "CAMERA_SESSION_LIMIT_REACHED",
+                "batas durasi Live Camera 60 menit tercapai; kamera dan mikrofon dihentikan"
+            )
+            stopRemoteSession(sessionLimitReached = true)
+        }
+    }
+
+    private fun clearCameraSessionLimitState() {
+        cameraSessionLimitJob?.cancel()
+        cameraSessionLimitJob = null
+        NmaxPreferences.get(this).edit()
+            .remove(KEY_CAMERA_SESSION_LIMIT_ID)
+            .remove(KEY_CAMERA_SESSION_STARTED_AT)
+            .apply()
+    }
+
+    private fun stopRemoteSession(sessionLimitReached: Boolean = false) {
         val stoppingSessionId = activeCameraSessionId
         activeCameraSessionId = null
+        clearCameraSessionLimitState()
         CameraDiagnostics.record(this@RemoteMediaService, "SESSION_STOP_REQUESTED", "sesi kamera dihentikan setelah penonton terakhir keluar")
         networkRecoveryJob?.cancel()
         networkRecoveryJob = null
@@ -1267,7 +1308,11 @@ class RemoteMediaService : LifecycleService() {
         if (activeRoom == null) {
             disconnectRoom()
             stoppingSessionId?.let { RemoteCameraCaptureLease.release("livekit", it) }
-            updateNotification("Mode siaga aktif. Kamera dan mikrofon mati; tidak ada media yang dikirim.")
+            updateNotification(if (sessionLimitReached) {
+                "Batas Live Camera 60 menit tercapai. Kamera dan mikrofon dimatikan; tunggu permintaan baru dari Promagh."
+            } else {
+                "Mode siaga aktif. Kamera dan mikrofon mati; tidak ada media yang dikirim."
+            })
             return
         }
 
@@ -1281,7 +1326,11 @@ class RemoteMediaService : LifecycleService() {
                     disconnectRoom()
                 }
                 stoppingSessionId?.let { RemoteCameraCaptureLease.release("livekit", it) }
-                updateNotification("Mode siaga aktif. Kamera dan mikrofon mati; tidak ada media yang dikirim.")
+                updateNotification(if (sessionLimitReached) {
+                    "Batas Live Camera 60 menit tercapai. Kamera dan mikrofon dimatikan; tunggu permintaan baru dari Promagh."
+                } else {
+                    "Mode siaga aktif. Kamera dan mikrofon mati; tidak ada media yang dikirim."
+                })
             }
         }
     }
@@ -1605,6 +1654,7 @@ class RemoteMediaService : LifecycleService() {
         standaloneAudioMicEnabled = false
         val endingSessionId = activeCameraSessionId
         activeCameraSessionId = null
+        clearCameraSessionLimitState()
         disconnectRoom()
         endingSessionId?.let { RemoteCameraCaptureLease.release("livekit", it) }
         scope.cancel()
@@ -1633,5 +1683,8 @@ class RemoteMediaService : LifecycleService() {
         private const val FPS_DIAGNOSTICS_INTERVAL_MS = 5_000L
         private const val RTC_STATS_INTERVAL_MS = 5_000L
         private const val NETWORK_HANDOVER_GRACE_MS = 30_000L
+        private const val CAMERA_SESSION_LIMIT_MS = 60 * 60 * 1_000L
+        private const val KEY_CAMERA_SESSION_LIMIT_ID = "remote_camera_session_limit_id"
+        private const val KEY_CAMERA_SESSION_STARTED_AT = "remote_camera_session_started_at"
     }
 }
