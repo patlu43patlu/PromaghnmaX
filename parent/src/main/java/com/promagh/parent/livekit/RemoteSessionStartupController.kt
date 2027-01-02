@@ -150,10 +150,6 @@ internal class RemoteSessionStartupController(
         const val CAMERA_CHILD_RESPONSE_TIMEOUT_MS = 10_000L
         const val CAMERA_SEARCH_WINDOW_MS = 20_000L
         const val CHILD_PARTICIPANT_POLL_MS = 250L
-        const val SERVER_MEMORY = "camera_server_memory"
-        const val KEY_SLOT = "slot"
-        const val KEY_SAVED_AT = "saved_at"
-        const val SERVER_MEMORY_MS = 6 * 60 * 60 * 1000L
     }
 
 }
