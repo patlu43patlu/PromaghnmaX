@@ -94,7 +94,6 @@ class RemoteMediaService : LifecycleService() {
     private var pendingCameraSwitches = 0
     private var commandListener: ListenerRegistration? = null
     private var lastCommandAt = 0L
-    private var lastAgoraStandbyRearmAt = 0L
     private var activeCameraSessionId: String? = null
     private var lastAudioCommandAt = 0L
     private var lastResolutionCommandAt = 0L
@@ -174,24 +173,6 @@ class RemoteMediaService : LifecycleService() {
 
         CameraDiagnostics.record(this@RemoteMediaService, "STANDBY_STARTED", "Mode siaga kamera aktif")
         startVisibleForeground("Mode siaga aktif. Parent dapat meminta sesi Remote Camera.")
-        // Pre-start Agora's camera foreground service while nmaX is visibly enabling
-        // standby. This keeps Android's while-in-use camera capability ready after
-        // the screen is locked, instead of trying to create a camera FGS on demand.
-        try {
-            val agoraStandbyIntent = Intent(this, AgoraLiveCameraService::class.java)
-                .setAction(AgoraLiveCameraService.ACTION_PREPARE_STANDBY)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(agoraStandbyIntent)
-            } else {
-                startService(agoraStandbyIntent)
-            }
-        } catch (error: Exception) {
-            CameraDiagnostics.record(
-                this@RemoteMediaService,
-                "AGORA_STANDBY_PREPARE_FAILED",
-                error.javaClass.simpleName + ": " + (error.message ?: "")
-            )
-        }
         // Arm an independent recovery alarm for the media service as well as the
         // device-status watchdog. This covers task removal while a camera session is live.
         scheduleMediaRecovery(WATCHDOG_INTERVAL_MS)
@@ -279,43 +260,6 @@ class RemoteMediaService : LifecycleService() {
                         }
                     }
                 }
-                // Agora's dedicated camera FGS returns to standby after a normal
-                // stop. Re-arm it from this already-running camera FGS so the next
-                // Parent request still works while the Child screen is locked.
-                val agoraStopAt = commandTimestamp?.let {
-                    it.seconds * 1_000_000_000L + it.nanoseconds
-                } ?: 0L
-                if (command == "stop" &&
-                    RemoteCameraSessionId.isAgora(commandSessionId) &&
-                    agoraStopAt > lastAgoraStandbyRearmAt) {
-                    lastAgoraStandbyRearmAt = agoraStopAt
-                    scope.launch {
-                        delay(900L)
-                        if (NmaxPreferences.get(this@RemoteMediaService)
-                                .getBoolean("remote_standby_enabled", false) &&
-                            !NmaxPreferences.get(this@RemoteMediaService)
-                                .getBoolean("remote_standby_disabled_by_user", false)) {
-                            try {
-                                val prepareIntent = Intent(
-                                    this@RemoteMediaService,
-                                    AgoraLiveCameraService::class.java
-                                ).setAction(AgoraLiveCameraService.ACTION_PREPARE_STANDBY)
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                    startForegroundService(prepareIntent)
-                                } else {
-                                    startService(prepareIntent)
-                                }
-                            } catch (error: Exception) {
-                                CameraDiagnostics.record(
-                                    this@RemoteMediaService,
-                                    "AGORA_STANDBY_REARM_FAILED",
-                                    error.javaClass.simpleName + ": " + (error.message ?: "")
-                                )
-                            }
-                        }
-                    }
-                }
-
                 val resolutionCommand = snapshot.getString("remoteCameraResolutionCommand")
                 val resolutionTimestamp = snapshot.getTimestamp("remoteCameraResolutionCommandAt")
                 if (resolutionCommand != null && resolutionTimestamp != null &&
