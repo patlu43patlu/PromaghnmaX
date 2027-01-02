@@ -150,33 +150,37 @@ internal class RemoteRoomEventHandler(
             }
             is RoomEvent.TrackUnsubscribed -> {
                 val track = event.track
-                if (feature == "camera" && track is VideoTrack && recoveringCameraRoom !== candidateRoom) trackUnsubscribed(track)
-                if (track is VideoTrack && getVideoTrack() === track &&
-                    !(feature == "camera" && recoveringCameraRoom === candidateRoom)) {
+                if (track is VideoTrack && getVideoTrack() === track) {
                     val resolutionSwitchInProgress = feature == "camera" && isResolutionSwitchInProgress()
-                    getFrameSink()?.let { sink -> track.removeRenderer(sink) }
-                    track.removeRenderer(renderer)
-                    setFrameSink(null)
-                    setVideoTrack(null)
-                    resetFrameState()
-                    hideLiveIndicators()
-                    if (feature == "screen") {
-                        hideRenderer()
-                        setStatus("Sesi layar nmaX terputus. Tutup lalu buka kembali Pencerminan Layar untuk menyambung lagi.")
-                        showStatus()
-                    }
-                    if (feature == "camera" && resolutionSwitchInProgress) {
-                        setStatus("Mengganti resolusi…")
-                        postResolutionRecovery(15_000L) {
-                            if (isSessionActive("camera") && getVideoTrack() == null && !isResolutionSwitchInProgress()) {
-                                showCameraSearch("Video tidak kembali setelah ganti resolusi.")
+                    if (feature == "camera" && !resolutionSwitchInProgress) {
+                        // During a LiveKit full reconnect the old publication can be
+                        // removed before RoomEvent.Reconnecting is emitted. Keep the
+                        // last rendered frame and start the same 30-second grace now.
+                        if (recoveringCameraRoom !== candidateRoom) {
+                            trackUnsubscribed(track)
+                            beginCameraRecovery(candidateRoom, "Video Live Camera terputus sementara.")
+                        }
+                    } else {
+                        if (feature == "camera") trackUnsubscribed(track)
+                        getFrameSink()?.let { sink -> track.removeRenderer(sink) }
+                        track.removeRenderer(renderer)
+                        setFrameSink(null)
+                        setVideoTrack(null)
+                        resetFrameState()
+                        hideLiveIndicators()
+                        if (feature == "screen") {
+                            hideRenderer()
+                            setStatus("Sesi layar nmaX terputus. Tutup lalu buka kembali Pencerminan Layar untuk menyambung lagi.")
+                            showStatus()
+                        }
+                        if (feature == "camera" && resolutionSwitchInProgress) {
+                            setStatus("Mengganti resolusi…")
+                            postResolutionRecovery(15_000L) {
+                                if (isSessionActive("camera") && getVideoTrack() == null && !isResolutionSwitchInProgress()) {
+                                    showCameraSearch("Video tidak kembali setelah ganti resolusi.")
+                                }
                             }
                         }
-                    } else if (feature == "camera") {
-                        hideRenderer()
-                        setStatus("Sesi kamera berakhir karena koneksi terputus. Kamera nmaX tetap mati sampai Promagh meminta sesi baru.")
-                        showCameraSearch("Sesi Live Camera terputus. Kamera nmaX tetap standby sampai Anda mencoba lagi.")
-                        recordTrackCleared()
                     }
                 }
             }
