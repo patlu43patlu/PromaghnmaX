@@ -376,7 +376,8 @@ service cloud.firestore {
             'usageAccessEnabled','cameraPermissionEnabled','microphonePermissionEnabled',
             'locationPermissionEnabled','backgroundLocationEnabled','mediaAccessEnabled',
             'overlayPermissionEnabled','exactAlarmEnabled','batteryOptimizationExempt',
-            'networkType','networkName','wifiName','recentApps','installedApps'
+            'networkType','networkName','wifiName','recentApps','installedApps',
+            'recentAppsUpdatedAt','installedAppsUpdatedAt'
           ])
           && request.resource.data.lastStatusAt == request.time
           && (
@@ -392,6 +393,14 @@ service cloud.firestore {
               request.resource.data.installedApps is list
               && request.resource.data.installedApps.size() <= 500
             )
+          )
+          && (
+            !changed.hasAny(['recentAppsUpdatedAt'])
+            || request.resource.data.recentAppsUpdatedAt == request.time
+          )
+          && (
+            !changed.hasAny(['installedAppsUpdatedAt'])
+            || request.resource.data.installedAppsUpdatedAt == request.time
           )
           && (
             !changed.hasAny(['batteryPercent'])
@@ -847,7 +856,8 @@ service cloud.firestore {
           'usageAccessEnabled','cameraPermissionEnabled','microphonePermissionEnabled',
           'locationPermissionEnabled','backgroundLocationEnabled','mediaAccessEnabled',
           'overlayPermissionEnabled','exactAlarmEnabled','batteryOptimizationExempt',
-          'networkType','networkName','wifiName','recentApps'
+          'networkType','networkName','wifiName','recentApps','installedApps',
+          'recentAppsUpdatedAt','installedAppsUpdatedAt'
         ])
         && childCanUpdateHeartbeat()
       ) || (
@@ -912,6 +922,48 @@ service cloud.firestore {
           )
         )
       );
+
+      // ===================================================
+      // DEVICE DATA (SPLIT HEAVY APP INVENTORIES)
+      // ===================================================
+
+      match /deviceData/{docId} {
+        function pairedChildCanWriteDeviceData() {
+          return exists(codePath(code))
+            && isChild()
+            && get(codePath(code)).data.status == 'connected'
+            && get(codePath(code)).data.childUid == request.auth.uid;
+        }
+
+        function pairedParentCanReadDeviceData() {
+          return exists(codePath(code))
+            && isParent()
+            && get(codePath(code)).data.status == 'connected'
+            && (
+              get(codePath(code)).data.parentUid == request.auth.uid
+              || (
+                get(codePath(code)).data.isLocked != true
+                && isFamilyMember(get(codePath(code)).data.parentUid)
+              )
+            );
+        }
+
+        allow get: if pairedParentCanReadDeviceData() || pairedChildCanWriteDeviceData();
+        allow list: if false;
+
+        allow create, update: if pairedChildCanWriteDeviceData()
+          && docId in ['recentApps', 'installedApps']
+          && request.resource.data.keys().hasAll(['items', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['items', 'updatedAt'])
+          && request.resource.data.items is list
+          && (
+            (docId == 'recentApps' && request.resource.data.items.size() <= 10)
+            || (docId == 'installedApps' && request.resource.data.items.size() <= 500)
+          )
+          && request.resource.data.updatedAt == request.time;
+
+        allow delete: if false;
+      }
 
       // ===================================================
       // NOTIFICATION READER
