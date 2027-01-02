@@ -324,6 +324,9 @@ internal fun MainActivity.createRemoteSessionStartupController(): RemoteSessionS
             remoteCameraPageController.setStartPending(true)
             remoteCameraSessionDiagnostics.connectionStarted()
         },
+        onCameraSessionStarted = { sessionId, startedAt ->
+            startRemoteCameraSessionLimit(sessionId, startedAt)
+        },
         sendStartCommand = { code, command ->
             try {
                 db.collection("pairingCodes").document(code).update(command).await()
@@ -384,7 +387,12 @@ internal fun MainActivity.createRemoteSessionStartupController(): RemoteSessionS
             remoteSessionStatusPresenter.showConnectedWaiting(feature, serverSlot)
         },
         onFailure = { feature, error ->
-            if (feature == "camera") remoteCameraPageController.setStartPending(false)
+            if (feature == "camera") {
+                remoteCameraSessionLimitJob?.cancel()
+                remoteCameraSessionLimitJob = null
+                remoteCameraSessionLimitSessionId = null
+                remoteCameraPageController.setStartPending(false)
+            }
             remoteSessionStatusPresenter.showConnectionFailure(feature, selectedChildName, error)
         },
         onBatchExhausted = { nextSlot -> remoteCameraNextServerSlot = nextSlot.coerceIn(1, 15) }
@@ -603,6 +611,7 @@ internal fun MainActivity.createRemoteSessionCleanupController(): RemoteSessionC
         releaseRoom = {
             remoteCameraSessionLimitJob?.cancel()
             remoteCameraSessionLimitJob = null
+            remoteCameraSessionLimitSessionId = null
             remoteRoom?.disconnect()
             remoteRoom?.release()
             remoteRoom = null
