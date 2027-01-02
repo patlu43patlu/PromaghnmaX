@@ -26,8 +26,22 @@ internal object RemoteTokenClient {
         val participantToken: String,
         val room: String,
         val feature: String,
-        val serverSlot: Int
-    )
+        val serverSlot: Int,
+        val serverTimeMs: Long,
+        val serverTimeRequestStartedElapsedRealtimeMs: Long
+    ) {
+        /**
+         * Conservative estimate of current Worker time. The request-start to now
+         * interval is added to the Worker timestamp so response transit/processing
+         * cannot make an expired START appear newer on this device.
+         */
+        fun estimatedServerNowMs(): Long {
+            if (serverTimeMs <= 0L || serverTimeRequestStartedElapsedRealtimeMs <= 0L) return 0L
+            val elapsed = (android.os.SystemClock.elapsedRealtime() -
+                serverTimeRequestStartedElapsedRealtimeMs).coerceAtLeast(0L)
+            return serverTimeMs + elapsed
+        }
+    }
 
     data class ServerStatus(
         val slot: Int,
@@ -152,6 +166,7 @@ internal object RemoteTokenClient {
             val idToken = user.getIdToken(false).await().token
                 ?: throw IllegalStateException("Token Firebase tidak tersedia.")
 
+            val serverTimeRequestStartedElapsedRealtimeMs = android.os.SystemClock.elapsedRealtime()
             val connection = (URL(BuildConfig.REMOTE_TOKEN_ENDPOINT).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = (requestTimeoutMs / 2L).coerceIn(1L, 4_000L).toInt()
@@ -194,7 +209,15 @@ internal object RemoteTokenClient {
                 if (serverUrl.isBlank() || participantToken.isBlank() || room.isBlank()) {
                     throw IllegalStateException("Respons Worker belum lengkap.")
                 }
-                Session(serverUrl, participantToken, room, responseFeature, response.optInt("serverSlot", 1))
+                Session(
+                    serverUrl,
+                    participantToken,
+                    room,
+                    responseFeature,
+                    response.optInt("serverSlot", 1),
+                    response.optLong("serverTimeMs", 0L),
+                    serverTimeRequestStartedElapsedRealtimeMs
+                )
             } finally {
                 connection.disconnect()
             }
