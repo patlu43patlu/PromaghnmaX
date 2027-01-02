@@ -147,12 +147,6 @@ class RemoteMediaService : LifecycleService() {
                 .putBoolean("remote_standby_enabled", false)
                 .putBoolean("remote_standby_disabled_by_user", true)
                 .apply()
-            try {
-                startService(
-                    Intent(this, AgoraLiveCameraService::class.java)
-                        .setAction(AgoraLiveCameraService.ACTION_STOP)
-                )
-            } catch (_: Exception) { }
             stopSelf()
             return START_NOT_STICKY
         }
@@ -181,12 +175,6 @@ class RemoteMediaService : LifecycleService() {
         if (code.isNullOrBlank()) {
             updateNotification("Perangkat Child belum dipasangkan.")
             prefs.edit().putBoolean("remote_standby_enabled", false).apply()
-            try {
-                startService(
-                    Intent(this, AgoraLiveCameraService::class.java)
-                        .setAction(AgoraLiveCameraService.ACTION_STOP)
-                )
-            } catch (_: Exception) { }
             stopSelf()
             return START_NOT_STICKY
         }
