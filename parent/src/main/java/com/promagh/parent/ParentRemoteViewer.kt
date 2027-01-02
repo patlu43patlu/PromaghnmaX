@@ -325,15 +325,7 @@ internal fun MainActivity.openRemoteViewer(feature: String = "camera") {
             icon = { kind, color -> DashboardVectorIcon(this, kind, color) },
             label = ::label,
             sendNavigationCommand = { command, title ->
-                val sessionCode = remoteSessionCode
-                if (sessionCode != null) {
-                    db.collection("pairingCodes").document(sessionCode).update(mapOf(
-                        "remoteTouchCommand" to command,
-                        "remoteTouchCommandAt" to FieldValue.serverTimestamp()
-                    )).addOnFailureListener {
-                        remoteStatusView?.text = "Perintah " + title + " gagal dikirim: " + (it.localizedMessage ?: "coba lagi")
-                    }
-                }
+                remoteScreenControl.sendNavigationCommand(command, title)
             },
             showAudioControls = { anchor ->
                 remoteScreenAudioPopup.show(
