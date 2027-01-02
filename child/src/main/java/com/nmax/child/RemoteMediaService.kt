@@ -57,6 +57,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.tasks.await
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -697,7 +698,7 @@ class RemoteMediaService : LifecycleService() {
             .collection("pairingCodes")
             .document(code)
             .get()
-            .kotlinx.coroutines.tasks.await()
+            .await()
         val currentExpiry = snapshot.getTimestamp("remoteCameraCommandExpiresAt")?.toDate()?.time ?: 0L
         return snapshot.exists() &&
             snapshot.getString("remoteCameraCommand") == "start" &&
