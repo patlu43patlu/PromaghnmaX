@@ -349,6 +349,10 @@ internal fun MainActivity.createRemoteSessionStartupController(): RemoteSessionS
                                 registration?.remove()
                             }
                         } else if (snapshot != null &&
+                            snapshot.getString("remoteCameraCommand") == "start" &&
+                            snapshot.getString("remoteCameraSessionId") == sessionId &&
+                            snapshot.getLong("remoteCameraServerSlot")?.toInt() == expectedServerSlot &&
+                            (snapshot.getTimestamp("remoteCameraCommandExpiresAt")?.toDate()?.time ?: 0L) > System.currentTimeMillis() &&
                             snapshot.getString("remoteCameraConnectionSessionId") == sessionId &&
                             snapshot.getLong("remoteCameraConnectionServerSlot")?.toInt() == expectedServerSlot) {
                             val status = snapshot.getString("remoteCameraConnectionStatus")
