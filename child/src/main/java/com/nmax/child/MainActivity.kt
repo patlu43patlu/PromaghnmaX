@@ -171,9 +171,8 @@ class MainActivity : Activity() {
 
     internal fun observePairingRelease(code: String) {
         pairingListener?.remove()
-        pairingListener = db.collection("pairingCodes").document(code)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null || handlingUnpair) return@addSnapshotListener
+        pairingListener = PairingDocObserver.subscribe(code) { snapshot, error ->
+                if (error != null || handlingUnpair) return@subscribe
                 val stillPaired = snapshot != null && snapshot.exists() &&
                     snapshot.getString("status") == "connected" &&
                     snapshot.getString("childUid") == auth.currentUser?.uid
