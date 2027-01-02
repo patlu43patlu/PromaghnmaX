@@ -143,6 +143,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlin.coroutines.resume
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
@@ -375,6 +376,7 @@ internal fun MainActivity.createRemoteSessionStartupController(): RemoteSessionS
         disconnectRoom = { room -> remoteRoomConnectionController.discard(room) },
         subscribePublishedTracks = { room -> remoteRoomTrackSubscription.subscribePublishedTracks(room) },
         onVideoTrack = { track, targetRenderer ->
+            remoteCameraPageController.setStartPending(false)
             attachRemoteVideoTrack(track, targetRenderer)
         },
         onWaiting = { feature, serverSlot ->
