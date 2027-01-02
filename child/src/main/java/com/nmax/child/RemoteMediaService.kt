@@ -183,14 +183,12 @@ class RemoteMediaService : LifecycleService() {
         }
 
         commandListener?.remove()
-        commandListener = FirebaseFirestore.getInstance()
-            .collection("pairingCodes").document(code)
-            .addSnapshotListener { snapshot, error ->
+        commandListener = PairingDocObserver.subscribe(code) { snapshot, error ->
                 if (error != null) {
                     updateNotification("Mode siaga: koneksi perintah terputus. Menunggu tersambung kembali.")
-                    return@addSnapshotListener
+                    return@subscribe
                 }
-                if (snapshot == null || !snapshot.exists()) return@addSnapshotListener
+                if (snapshot == null || !snapshot.exists()) return@subscribe
 
                 // Standalone one-way audio is isolated from Live Camera's microphone toggle.
                 val standaloneAudioCommand = snapshot.getString("remoteAudioSessionCommand")
