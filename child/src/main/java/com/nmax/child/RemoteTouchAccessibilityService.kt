@@ -6,7 +6,6 @@ import android.content.Intent
 import android.graphics.Path
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import android.content.SharedPreferences
 
@@ -36,6 +35,20 @@ class RemoteTouchAccessibilityService : AccessibilityService() {
             if (key == "paired_code") attachPairingListener()
         }
         preferences.registerOnSharedPreferenceChangeListener(pairingPreferenceListener)
+        RemoteScreenControlBus.setHandler { command ->
+            when (command.type) {
+                "back" -> performGlobalAction(GLOBAL_ACTION_BACK)
+                "home" -> performGlobalAction(GLOBAL_ACTION_HOME)
+                "recent" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
+                "tap", "swipe" -> performRemoteGesture(
+                    command.startX,
+                    command.startY,
+                    command.endX,
+                    command.endY,
+                    command.durationMs.coerceIn(80L, 900L)
+                )
+            }
+        }
         attachPairingListener()
     }
 
@@ -52,31 +65,30 @@ class RemoteTouchAccessibilityService : AccessibilityService() {
         val code = pairingPreferences?.getString("paired_code", null)
             ?.takeIf { it.isNotBlank() } ?: return
 
-        listener = FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
-                val command = snapshot.getString("remoteTouchCommand") ?: return@addSnapshotListener
-                val timestamp = snapshot.getTimestamp("remoteTouchCommandAt") ?: return@addSnapshotListener
+        listener = PairingDocObserver.subscribe(code) { snapshot, error ->
+                if (error != null || snapshot == null || !snapshot.exists()) return@subscribe
+                val command = snapshot.getString("remoteTouchCommand") ?: return@subscribe
+                val timestamp = snapshot.getTimestamp("remoteTouchCommandAt") ?: return@subscribe
                 val commandAt = timestamp.seconds * 1_000_000_000L + timestamp.nanoseconds
                 if (!hasInitialTouchSnapshot) {
                     hasInitialTouchSnapshot = true
                     lastCommandAt = commandAt
-                    return@addSnapshotListener
+                    return@subscribe
                 }
-                if (commandAt <= lastCommandAt) return@addSnapshotListener
+                if (commandAt <= lastCommandAt) return@subscribe
                 lastCommandAt = commandAt
-                if (snapshot.getString("remoteScreenCommand") != "screen_on") return@addSnapshotListener
+                if (snapshot.getString("remoteScreenCommand") != "screen_on") return@subscribe
                 when (command) {
-                    "back" -> { performGlobalAction(GLOBAL_ACTION_BACK); return@addSnapshotListener }
-                    "home" -> { performGlobalAction(GLOBAL_ACTION_HOME); return@addSnapshotListener }
-                    "recent" -> { performGlobalAction(GLOBAL_ACTION_RECENTS); return@addSnapshotListener }
+                    "back" -> { performGlobalAction(GLOBAL_ACTION_BACK); return@subscribe }
+                    "home" -> { performGlobalAction(GLOBAL_ACTION_HOME); return@subscribe }
+                    "recent" -> { performGlobalAction(GLOBAL_ACTION_RECENTS); return@subscribe }
                 }
-                if (command != "tap" && command != "swipe") return@addSnapshotListener
+                if (command != "tap" && command != "swipe") return@subscribe
 
-                val startX = (snapshot.getLong("remoteTouchStartX") ?: return@addSnapshotListener).toInt()
-                val startY = (snapshot.getLong("remoteTouchStartY") ?: return@addSnapshotListener).toInt()
-                val endX = (snapshot.getLong("remoteTouchEndX") ?: return@addSnapshotListener).toInt()
-                val endY = (snapshot.getLong("remoteTouchEndY") ?: return@addSnapshotListener).toInt()
+                val startX = (snapshot.getLong("remoteTouchStartX") ?: return@subscribe).toInt()
+                val startY = (snapshot.getLong("remoteTouchStartY") ?: return@subscribe).toInt()
+                val endX = (snapshot.getLong("remoteTouchEndX") ?: return@subscribe).toInt()
+                val endY = (snapshot.getLong("remoteTouchEndY") ?: return@subscribe).toInt()
                 val duration = (snapshot.getLong("remoteTouchDurationMs") ?: 180L).coerceIn(80L, 900L)
                 performRemoteGesture(startX, startY, endX, endY, duration)
             }
@@ -396,6 +408,7 @@ class RemoteTouchAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
+        RemoteScreenControlBus.setHandler(null)
         appBlocker.stop()
         listener?.remove()
         listener = null
