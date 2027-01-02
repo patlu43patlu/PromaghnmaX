@@ -27,7 +27,7 @@ internal object RemoteTokenClient {
         val feature: String,
         val serverSlot: Int,
         val serverTimeMs: Long,
-        val serverTimeRequestStartedElapsedRealtimeMs: Long
+        val serverTimeResponseReceivedElapsedRealtimeMs: Long
     ) {
         /**
          * Conservative estimate of current Worker time, independent of the
@@ -35,10 +35,12 @@ internal object RemoteTokenClient {
          * an expiry merely because the HTTP response was delayed in transit.
          */
         fun estimatedServerNowMs(): Long {
-            if (serverTimeMs <= 0L || serverTimeRequestStartedElapsedRealtimeMs <= 0L) return 0L
+            if (serverTimeMs <= 0L || serverTimeResponseReceivedElapsedRealtimeMs <= 0L) return 0L
             val elapsed = (android.os.SystemClock.elapsedRealtime() -
-                serverTimeRequestStartedElapsedRealtimeMs).coerceAtLeast(0L)
-            return serverTimeMs + elapsed
+                serverTimeResponseReceivedElapsedRealtimeMs).coerceAtLeast(0L)
+            // A fixed cushion accounts for response transit without allowing
+            // device-specific full RTTs to skew the two devices against each other.
+            return serverTimeMs + elapsed + 2_000L
         }
     }
 
@@ -53,7 +55,6 @@ internal object RemoteTokenClient {
             val idToken = user.getIdToken(false).await().token
                 ?: throw IllegalStateException("Token Firebase tidak tersedia.")
 
-            val serverTimeRequestStartedElapsedRealtimeMs = android.os.SystemClock.elapsedRealtime()
             val connection = (URL(BuildConfig.REMOTE_TOKEN_ENDPOINT).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = (requestTimeoutMs / 2L).coerceIn(1L, 8_000L).toInt()
@@ -80,6 +81,7 @@ internal object RemoteTokenClient {
                 val responseText = stream?.use { input ->
                     BufferedReader(InputStreamReader(input, Charsets.UTF_8)).readText()
                 }.orEmpty()
+                val serverTimeResponseReceivedElapsedRealtimeMs = android.os.SystemClock.elapsedRealtime()
                 val response = try { JSONObject(responseText) } catch (_: Exception) {
                     JSONObject().put("error", "invalid_worker_response")
                 }
@@ -103,7 +105,7 @@ internal object RemoteTokenClient {
                     responseFeature,
                     response.optInt("serverSlot", 1),
                     response.optLong("serverTimeMs", 0L),
-                    serverTimeRequestStartedElapsedRealtimeMs
+                    serverTimeResponseReceivedElapsedRealtimeMs
                 )
             } finally {
                 connection.disconnect()
