@@ -31,6 +31,8 @@ internal class RemoteRoomEventHandler(
     private val setStatus: (String) -> Unit,
     private val showStatus: () -> Unit,
     private val sendScreenStop: (String) -> Unit,
+    private val sendCameraStop: (String) -> Unit,
+    private val releaseCameraRoom: (Room) -> Unit,
     private val showCameraSearch: (String) -> Unit,
     private val cameraDisconnected: () -> Unit,
     private val cameraReconnecting: () -> Unit,
@@ -53,7 +55,7 @@ internal class RemoteRoomEventHandler(
     private var recoveringCameraRoom: Room? = null
     private var expiredCameraRoom: Room? = null
 
-    private fun beginCameraRecovery(candidateRoom: Room, reason: String) {
+    private fun beginCameraRecovery(candidateRoom: Room, code: String, reason: String) {
         if (recoveringCameraRoom === candidateRoom && cameraRecoveryJob?.isActive == true) return
         recoveringCameraRoom = candidateRoom
         cameraReconnecting()
@@ -79,8 +81,11 @@ internal class RemoteRoomEventHandler(
             hideLiveIndicators()
             hideRenderer()
             setStatus("Koneksi Live Camera tidak pulih dalam 30 detik. Sesi dihentikan.")
+            // Ask nmaX to stop immediately when Firestore is reachable. Its own
+            // reconnect watchdog remains the offline fallback.
+            sendCameraStop(code)
             showCameraSearch("Koneksi Live Camera tidak pulih dalam 30 detik. Kamera nmaX kembali siaga. Tekan Coba Lagi untuk memulai sesi baru.")
-            try { candidateRoom.disconnect() } catch (_: Throwable) { }
+            releaseCameraRoom(candidateRoom)
         }
     }
 
@@ -118,7 +123,7 @@ internal class RemoteRoomEventHandler(
                 }
                 if (feature == "camera" && isSessionActive("camera") && !isCameraStartPending() &&
                     expiredCameraRoom !== candidateRoom) {
-                    beginCameraRecovery(candidateRoom, "Koneksi Live Camera terputus.")
+                    beginCameraRecovery(candidateRoom, code, "Koneksi Live Camera terputus.")
                 }
             }
             is RoomEvent.Reconnecting -> {
@@ -127,7 +132,7 @@ internal class RemoteRoomEventHandler(
                     showStatus()
                 }
                 if (feature == "camera" && isSessionActive("camera") && !isCameraStartPending()) {
-                    beginCameraRecovery(candidateRoom, "Koneksi ke nmaX terganggu.")
+                    beginCameraRecovery(candidateRoom, code, "Koneksi ke nmaX terganggu.")
                 }
             }
             is RoomEvent.Reconnected -> {
@@ -161,7 +166,7 @@ internal class RemoteRoomEventHandler(
                         // last rendered frame and start the same 30-second grace now.
                         if (recoveringCameraRoom !== candidateRoom) {
                             trackUnsubscribed(track)
-                            beginCameraRecovery(candidateRoom, "Video Live Camera terputus sementara.")
+                            beginCameraRecovery(candidateRoom, code, "Video Live Camera terputus sementara.")
                         }
                     } else {
                         if (feature == "camera") trackUnsubscribed(track)
