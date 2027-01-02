@@ -25,6 +25,8 @@ internal class ParentChildDevicesManager(
     private val onToast: (String) -> Unit,
     private val onShowChildMenu: (String, String, Boolean) -> Unit
 ) {
+    private val isLockedBackfillAttempted = mutableSetOf<String>()
+
     fun load(target: LinearLayout, ownerUid: String, isOwner: Boolean) {
         var query = db.collection("pairingCodes")
             .whereEqualTo("parentUid", ownerUid)
@@ -42,8 +44,11 @@ internal class ParentChildDevicesManager(
                 val avatarId = doc.getString("avatarId")
                 if (avatarId.isNullOrBlank()) avatarPrefs.edit().remove(doc.id).apply()
                 else avatarPrefs.edit().putString(doc.id, avatarId).apply()
-                if (fromServer && isOwner && doc.get("isLocked") == null) {
-                    doc.reference.update("isLocked", false)
+                if (fromServer && isOwner && doc.get("isLocked") == null &&
+                    isLockedBackfillAttempted.add(doc.id)) {
+                    doc.reference.update("isLocked", false).addOnFailureListener {
+                        isLockedBackfillAttempted.remove(doc.id)
+                    }
                 }
                 val name = doc.getString("childName") ?: "Perangkat Anak"
                 val row = LinearLayout(activity).apply {
