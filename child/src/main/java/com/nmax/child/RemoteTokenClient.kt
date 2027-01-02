@@ -28,7 +28,7 @@ internal object RemoteTokenClient {
         val serverSlot: Int
     )
 
-    suspend fun request(pairingCode: String, role: String, feature: String, excludedServerSlots: List<Int> = emptyList(), preferredServerSlot: Int = 0, serverSlotStart: Int = 1, serverSlotEnd: Int = 15): Session =
+    suspend fun request(pairingCode: String, role: String, feature: String, excludedServerSlots: List<Int> = emptyList(), preferredServerSlot: Int = 0, serverSlotStart: Int = 1, serverSlotEnd: Int = 15, requestTimeoutMs: Long = 16_000L): Session =
         withContext(Dispatchers.IO) {
             require(pairingCode.matches(Regex("^[0-9]{8}$"))) { "Kode perangkat tidak valid." }
             require(role == "parent" || role == "child") { "Peran perangkat tidak valid." }
@@ -41,8 +41,8 @@ internal object RemoteTokenClient {
 
             val connection = (URL(BuildConfig.REMOTE_TOKEN_ENDPOINT).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 8_000
-                readTimeout = 8_000
+                connectTimeout = (requestTimeoutMs / 2L).coerceIn(1L, 8_000L).toInt()
+                readTimeout = (requestTimeoutMs - requestTimeoutMs / 2L).coerceIn(1L, 8_000L).toInt()
                 doOutput = true
                 setRequestProperty("Authorization", "Bearer $idToken")
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -176,7 +176,7 @@ internal object RemoteTokenClient {
             var session: Session? = null
             try {
                 val result = kotlinx.coroutines.withTimeout(attemptTimeoutMs) {
-                    session = request(pairingCode, role, feature, excluded.toList(), preferredServerSlot, serverSlotStart, serverSlotEnd)
+                    session = request(pairingCode, role, feature, excluded.toList(), preferredServerSlot, serverSlotStart, serverSlotEnd, attemptTimeoutMs)
                     connect(session!!)
                 }
                 session?.let { reportServerStatus(pairingCode, role, feature, it.serverSlot, "active") }
