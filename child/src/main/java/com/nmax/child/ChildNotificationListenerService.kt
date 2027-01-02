@@ -11,6 +11,7 @@ import android.service.notification.StatusBarNotification
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
@@ -24,8 +25,9 @@ class ChildNotificationListenerService : NotificationListenerService() {
     private val enabledPackages = mutableSetOf<String>()
     @Volatile private var allAppsEnabled = false
     @Volatile private var settingsReady = false
-    @Volatile private var lastCatalogRefreshAt = 0L
     @Volatile private var catalogRefreshInFlight = false
+    private val seenEventIds = LinkedHashSet<String>()
+    @Volatile private var seenEventIdsLoadedCode: String? = null
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -50,9 +52,11 @@ class ChildNotificationListenerService : NotificationListenerService() {
         // They describe a bundle of child notifications, not a separate message.
         if ((sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
 
-        // Refresh the launchable-app catalog occasionally, without adding work to every event.
+        // Refresh the launchable-app catalog occasionally with persistent backoff.
         val now = System.currentTimeMillis()
-        if (now - lastCatalogRefreshAt > CATALOG_REFRESH_INTERVAL_MS) {
+        val lastRefreshAt = prefs.getLong(catalogLastRefreshKey(code), 0L)
+        val retryAfterAt = prefs.getLong(catalogRetryAfterKey(code), 0L)
+        if (now >= retryAfterAt && now - lastRefreshAt > CATALOG_REFRESH_INTERVAL_MS) {
             publishInstalledApps(code)
         }
 
@@ -88,6 +92,7 @@ class ChildNotificationListenerService : NotificationListenerService() {
                     "${sbn.packageName}|${sbn.key}|${sbn.postTime}|${index}|${sender}|${messageBody}"
                 }
                 val eventId = stableId(identity)
+                if (!markEventSeen(code, eventId)) return@forEachIndexed
                 val payload = hashMapOf<String, Any>(
                     "packageName" to sbn.packageName.take(180),
                     "appName" to appName.take(100),
@@ -98,22 +103,31 @@ class ChildNotificationListenerService : NotificationListenerService() {
                     "read" to false,
                     "source" to "nmax_notification_listener"
                 )
-                // Do not read the document here: Firestore rules intentionally
-                // allow Child to create records but not read notification content.
-                // Reposts with the same stable ID are rejected by create-only rules,
-                // leaving the original record and its read state untouched.
+                // Local dedupe avoids reposting every message in a thread and piling
+                // up doomed PERMISSION_DENIED writes against create-only rules.
                 db.collection("pairingCodes").document(code)
                     .collection("notifications").document(eventId).set(payload)
+                    .addOnFailureListener { error ->
+                        val fsError = error as? FirebaseFirestoreException
+                        if (fsError?.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                            forgetEventSeen(code, eventId)
+                        }
+                    }
             }
             return
         }
+
+        // Skip ongoing/progress notifications (music players, downloads, timers)
+        // whose postTime changes continuously and would flood Firestore.
+        if (sbn.isOngoing || (sbn.notification.flags and Notification.FLAG_ONGOING_EVENT) != 0) return
 
         // Keep the existing single-record fallback for non-MessagingStyle apps.
         val body = extractNotificationBody(sbn.notification)
         if (body.isBlank() || isMessageCountSummary(body)) return
         if (SECURITY_CODE_PATTERN.containsMatchIn("$title $body")) return
 
-        val eventId = stableId("${sbn.packageName}|${sbn.key}|${sbn.postTime}")
+        val eventId = stableId("${sbn.packageName}|${sbn.key}|${sbn.postTime}|$title|$body")
+        if (!markEventSeen(code, eventId)) return
         val payload = hashMapOf<String, Any>(
             "packageName" to sbn.packageName.take(180),
             "appName" to appName.take(100),
@@ -126,6 +140,12 @@ class ChildNotificationListenerService : NotificationListenerService() {
         )
         db.collection("pairingCodes").document(code)
             .collection("notifications").document(eventId).set(payload)
+            .addOnFailureListener { error ->
+                val fsError = error as? FirebaseFirestoreException
+                if (fsError?.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    forgetEventSeen(code, eventId)
+                }
+            }
     }
 
     /**
@@ -213,9 +233,13 @@ class ChildNotificationListenerService : NotificationListenerService() {
             ?.takeIf { it.matches(Regex("^[0-9]{8}$")) }
 
     private fun publishInstalledApps(code: String) {
+        val prefs = NmaxPreferences.get(this)
         // The app catalog is private usage metadata: never publish it without consent.
-        if (!NmaxPreferences.get(this).getBoolean("notification_reader_consent", false)) return
+        if (!prefs.getBoolean("notification_reader_consent", false)) return
         if (auth.currentUser?.isAnonymous != true || currentPairingCode() != code) return
+        val now = System.currentTimeMillis()
+        if (now < prefs.getLong(catalogRetryAfterKey(code), 0L)) return
+        if (now - prefs.getLong(catalogLastRefreshKey(code), 0L) <= CATALOG_REFRESH_INTERVAL_MS) return
         if (catalogRefreshInFlight) return
         catalogRefreshInFlight = true
 
@@ -247,18 +271,25 @@ class ChildNotificationListenerService : NotificationListenerService() {
                     return@addOnSuccessListener
                 }
 
+                val existingById = existing.documents.associateBy { it.id }
                 val installedPackages = apps.mapTo(mutableSetOf()) { it.first }
                 val staleDocuments = existing.documents.filterNot { it.id in installedPackages }
                 val writes = mutableListOf<(com.google.firebase.firestore.WriteBatch) -> Unit>()
 
                 apps.forEach { (pkg, name, iconPng) ->
-                    writes.add { batch ->
-                        val data = hashMapOf<String, Any>(
-                            "appName" to name,
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                        if (!iconPng.isNullOrBlank()) data["iconPng"] = iconPng
-                        batch.set(catalog.document(pkg), data)
+                    val current = existingById[pkg]
+                    val unchanged = current != null &&
+                        current.getString("appName") == name &&
+                        current.getString("iconPng").orEmpty() == iconPng.orEmpty()
+                    if (!unchanged) {
+                        writes.add { batch ->
+                            val data = hashMapOf<String, Any>(
+                                "appName" to name,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                            if (!iconPng.isNullOrBlank()) data["iconPng"] = iconPng
+                            batch.set(catalog.document(pkg), data)
+                        }
                     }
                 }
                 staleDocuments.forEach { stale ->
@@ -266,14 +297,14 @@ class ChildNotificationListenerService : NotificationListenerService() {
                 }
 
                 if (writes.isEmpty()) {
-                    lastCatalogRefreshAt = System.currentTimeMillis()
+                    recordCatalogSuccess(code)
                     catalogRefreshInFlight = false
                     return@addOnSuccessListener
                 }
 
                 fun commitChunk(start: Int) {
                     if (start >= writes.size) {
-                        lastCatalogRefreshAt = System.currentTimeMillis()
+                        recordCatalogSuccess(code)
                         catalogRefreshInFlight = false
                         return
                     }
@@ -282,11 +313,15 @@ class ChildNotificationListenerService : NotificationListenerService() {
                     for (index in start until end) writes[index](batch)
                     batch.commit()
                         .addOnSuccessListener { commitChunk(end) }
-                        .addOnFailureListener { catalogRefreshInFlight = false }
+                        .addOnFailureListener {
+                            recordCatalogFailure(code)
+                            catalogRefreshInFlight = false
+                        }
                 }
                 commitChunk(0)
             }
             .addOnFailureListener {
+                recordCatalogFailure(code)
                 catalogRefreshInFlight = false
             }
     }
@@ -361,6 +396,70 @@ class ChildNotificationListenerService : NotificationListenerService() {
         super.onDestroy()
     }
 
+    private fun markEventSeen(code: String, eventId: String): Boolean {
+        synchronized(seenEventIds) {
+            ensureSeenEventsLoaded(code)
+            if (eventId in seenEventIds) return false
+            seenEventIds.add(eventId)
+            while (seenEventIds.size > MAX_SEEN_EVENT_IDS) {
+                val oldest = seenEventIds.iterator().next()
+                seenEventIds.remove(oldest)
+            }
+            persistSeenEvents(code)
+            return true
+        }
+    }
+
+    private fun forgetEventSeen(code: String, eventId: String) {
+        synchronized(seenEventIds) {
+            if (seenEventIdsLoadedCode != code) return
+            if (seenEventIds.remove(eventId)) {
+                persistSeenEvents(code)
+            }
+        }
+    }
+
+    private fun ensureSeenEventsLoaded(code: String) {
+        if (seenEventIdsLoadedCode == code) return
+        seenEventIds.clear()
+        seenEventIdsLoadedCode = code
+        val raw = NmaxPreferences.get(this).getString(seenEventsKey(code), "").orEmpty()
+        if (raw.isNotBlank()) {
+            raw.split(",").filter { it.isNotBlank() }.takeLast(MAX_SEEN_EVENT_IDS)
+                .forEach { seenEventIds.add(it) }
+        }
+    }
+
+    private fun persistSeenEvents(code: String) {
+        NmaxPreferences.get(this).edit()
+            .putString(seenEventsKey(code), seenEventIds.joinToString(","))
+            .apply()
+    }
+
+    private fun recordCatalogSuccess(code: String) {
+        NmaxPreferences.get(this).edit()
+            .putLong(catalogLastRefreshKey(code), System.currentTimeMillis())
+            .remove(catalogRetryAfterKey(code))
+            .remove(catalogRetryCountKey(code))
+            .apply()
+    }
+
+    private fun recordCatalogFailure(code: String) {
+        val prefs = NmaxPreferences.get(this)
+        val attempts = (prefs.getInt(catalogRetryCountKey(code), 0) + 1).coerceAtMost(8)
+        val backoffMs = (CATALOG_FAILURE_BACKOFF_BASE_MS * (1L shl (attempts - 1)))
+            .coerceAtMost(CATALOG_REFRESH_INTERVAL_MS)
+        prefs.edit()
+            .putInt(catalogRetryCountKey(code), attempts)
+            .putLong(catalogRetryAfterKey(code), System.currentTimeMillis() + backoffMs)
+            .apply()
+    }
+
+    private fun seenEventsKey(code: String) = "notif_seen_ids_$code"
+    private fun catalogLastRefreshKey(code: String) = "notif_catalog_last_refresh_$code"
+    private fun catalogRetryAfterKey(code: String) = "notif_catalog_retry_after_$code"
+    private fun catalogRetryCountKey(code: String) = "notif_catalog_retry_count_$code"
+
     private fun stableId(value: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
         return digest.take(16).joinToString("") { "%02x".format(it) }
@@ -369,9 +468,11 @@ class ChildNotificationListenerService : NotificationListenerService() {
     companion object {
         private const val ALL_APPS_SETTING_ID = "_all_apps"
         private const val MAX_CATALOG_APPS = 300
-        private const val CATALOG_BATCH_SIZE = 450
+        private const val CATALOG_BATCH_SIZE = 100
+        private const val MAX_SEEN_EVENT_IDS = 400
         private const val MAX_NOTIFICATION_BODY_CHARS = 6000
         private const val CATALOG_REFRESH_INTERVAL_MS = 6 * 60 * 60 * 1000L
+        private const val CATALOG_FAILURE_BACKOFF_BASE_MS = 5 * 60 * 1000L
         private val MESSAGE_COUNT_SUMMARY_PATTERN = Regex(
             "(?i)^\\d+\\s+(?:pesan\\s+baru|new\\s+messages?)$"
         )
