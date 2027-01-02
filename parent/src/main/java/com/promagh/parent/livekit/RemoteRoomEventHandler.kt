@@ -46,7 +46,8 @@ internal class RemoteRoomEventHandler(
     private val recordTrackCleared: () -> Unit,
     private val subscriptionFailed: (String, String?) -> Unit,
     private val showSubscriptionFailure: (String, String?) -> Unit,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val isCurrentCameraRoom: (Room) -> Boolean
 ) {
     private var cameraRecoveryJob: Job? = null
     private var recoveringCameraRoom: Room? = null
@@ -62,6 +63,11 @@ internal class RemoteRoomEventHandler(
         cameraRecoveryJob = scope.launch {
             delay(CAMERA_RECONNECT_GRACE_MS)
             if (recoveringCameraRoom !== candidateRoom) return@launch
+            if (!isCurrentCameraRoom(candidateRoom) || !isSessionActive("camera")) {
+                recoveringCameraRoom = null
+                cameraRecoveryJob = null
+                return@launch
+            }
             recoveringCameraRoom = null
             cameraRecoveryJob = null
             expiredCameraRoom = candidateRoom
@@ -79,7 +85,7 @@ internal class RemoteRoomEventHandler(
     }
 
     private fun completeCameraRecovery(candidateRoom: Room) {
-        if (recoveringCameraRoom !== candidateRoom) return
+        if (recoveringCameraRoom !== candidateRoom || !isCurrentCameraRoom(candidateRoom)) return
         cameraRecoveryJob?.cancel()
         cameraRecoveryJob = null
         recoveringCameraRoom = null
