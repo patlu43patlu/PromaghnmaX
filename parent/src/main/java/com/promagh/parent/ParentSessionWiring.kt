@@ -456,6 +456,10 @@ internal fun MainActivity.createRemoteRoomEventHandler(): RemoteRoomEventHandler
         },
         sendCameraStop = { code ->
             val sessionId = remoteCameraActiveSessionId
+            remoteCameraSessionLimitJob?.cancel()
+            remoteCameraSessionLimitJob = null
+            remoteCameraSessionLimitSessionId = null
+            remoteCameraActiveSessionId = null
             if (!sessionId.isNullOrBlank()) {
                 db.collection("pairingCodes").document(code).update(mapOf(
                     "remoteCameraCommand" to "stop",
