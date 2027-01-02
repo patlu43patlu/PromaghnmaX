@@ -1444,6 +1444,16 @@ class DeviceStatusService : Service() {
             // Package enumeration and PNG encoding run off the service main thread.
             // App-block icons travel with installedApps; recent-app icons remain
             // isolated in recentApps and retain their existing ten-item limit.
+            //
+            // PERBAIKAN: sebelumnya job ini dianggap selesai begitu Firestore
+            // .update() DIPANGGIL (addOnSuccessListener/addOnFailureListener tidak
+            // di-await), padahal write itu sendiri masih berjalan di background.
+            // Akibatnya guard "statusSyncJob?.isActive" di atas tidak efektif, dan
+            // tick 30 detik berikutnya bisa memicu write besar (termasuk icon
+            // base64) baru sebelum write sebelumnya benar-benar sampai ke server —
+            // inilah yang membuat antrean Firestore menumpuk saat koneksi lambat
+            // atau offline. Sekarang job baru dianggap selesai setelah write
+            // (sukses maupun gagal) benar-benar tuntas, dengan .await().
             if (statusSyncJob?.isActive == true) return
             statusSyncJob = statusScope.launch {
                 try {
@@ -1496,31 +1506,38 @@ class DeviceStatusService : Service() {
                         recentAppsSignature != prefs.getString("recent_apps_signature", null)) {
                         update["recentApps"] = recentApps
                     }
-                    FirebaseFirestore.getInstance().collection("pairingCodes").document(code).update(update)
-                        .addOnSuccessListener {
-                            recordDiag("heartbeat_success")
-                            prefs.edit().apply {
-                                if (installedAppsSignature != null && update.containsKey("installedApps")) {
-                                    // Remember which inventory was attempted, even when partial;
-                                    // retryDue below controls the next attempt without hammering
-                                    // Firestore or repeatedly encoding icons every heartbeat.
-                                    putString(installedAppsSignatureKey, installedAppsSignature)
-                                    if (installedAppsIconsComplete) {
-                                        remove(installedAppsRetryAtKey)
-                                    } else {
-                                        putLong(installedAppsRetryAtKey, System.currentTimeMillis())
-                                    }
-                                }
-                                if (recentAppsSignature != null) {
-                                    putString("recent_apps_signature", recentAppsSignature)
+
+                    // Menunggu write selesai (await) alih-alih fire-and-forget, agar
+                    // guard statusSyncJob?.isActive di atas benar-benar mencegah
+                    // heartbeat berikutnya menumpuk write baru di atas write yang
+                    // belum selesai (terutama saat offline/koneksi lambat).
+                    try {
+                        FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
+                            .update(update).await()
+                        recordDiag("heartbeat_success")
+                        prefs.edit().apply {
+                            if (installedAppsSignature != null && update.containsKey("installedApps")) {
+                                // Remember which inventory was attempted, even when partial;
+                                // retryDue below controls the next attempt without hammering
+                                // Firestore or repeatedly encoding icons every heartbeat.
+                                putString(installedAppsSignatureKey, installedAppsSignature)
+                                if (installedAppsIconsComplete) {
+                                    remove(installedAppsRetryAtKey)
+                                } else {
+                                    putLong(installedAppsRetryAtKey, System.currentTimeMillis())
                                 }
                             }
-                            updateNotification("Status berhasil dikirim ke Parent")
+                            if (recentAppsSignature != null) {
+                                putString("recent_apps_signature", recentAppsSignature)
+                            }
                         }
-                        .addOnFailureListener { error ->
-                            recordDiag("heartbeat_failure", error.javaClass.simpleName + ": " + (error.message ?: ""))
-                            updateNotification("Gagal kirim status. Periksa koneksi dan Rules Firestore.")
-                        }
+                        updateNotification("Status berhasil dikirim ke Parent")
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        recordDiag("heartbeat_failure", error.javaClass.simpleName + ": " + (error.message ?: ""))
+                        updateNotification("Gagal kirim status. Periksa koneksi dan Rules Firestore.")
+                    }
                 } catch (error: Exception) {
                     recordDiag("heartbeat_local_error", error.javaClass.simpleName + ": " + (error.message ?: ""))
                     updateNotification("Gagal membaca status perangkat. Akan dicoba lagi.")
