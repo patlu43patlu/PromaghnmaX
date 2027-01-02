@@ -24,6 +24,13 @@ internal class RemoteCameraPageController(
     private val updateStatusBar: (Int, Boolean) -> Unit
 ) {
 
+    var startPending: Boolean = false
+        private set
+
+    fun setStartPending(pending: Boolean) {
+        startPending = pending
+    }
+
     // Kept for the shared session-cleanup wiring; no separate frame timer
     // may advance server slots. Slot failover belongs to RemoteSessionStartupController.
     fun cancelSearchTimeout() = Unit
@@ -37,6 +44,7 @@ internal class RemoteCameraPageController(
     }
 
     fun showSearchPage(message: String, failed: Boolean) {
+        if (failed && startPending) return
         setScreenAwake(false)
         if (!isCameraSessionActive()) return
         val target = container() ?: return
@@ -62,6 +70,7 @@ internal class RemoteCameraPageController(
     }
 
     fun clearSearchPage() {
+        startPending = false
         searchPage.clear(container())
         setSearchVisible(false)
         clearLivePage()
