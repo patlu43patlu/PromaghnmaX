@@ -201,9 +201,6 @@ internal fun MainActivity.startRemoteCameraSessionLimit(sessionId: String, start
 
 internal fun MainActivity.openRemoteViewer(feature: String = "camera") {
     if (feature != "camera" && feature != "screen") return
-    remoteCameraSessionLimitJob?.cancel()
-    remoteCameraSessionLimitJob = null
-    remoteCameraSessionLimitSessionId = null
     val code = selectedChildCode
     if (code.isNullOrBlank()) {
         toast("Belum ada perangkat Child yang terhubung.")
