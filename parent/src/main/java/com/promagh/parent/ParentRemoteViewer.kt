@@ -197,7 +197,7 @@ internal fun MainActivity.startRemoteCameraSessionLimit(sessionId: String, start
                 "remoteCameraCommandAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
                 "remoteCameraSessionId" to sessionId
             )).addOnFailureListener {
-                CameraDiagnostics.record(this, "CAMERA_LIMIT_STOP_COMMAND_FAILED", it.localizedMessage ?: "gagal mengirim perintah stop")
+                CameraDiagnostics.record(this@startRemoteCameraSessionLimit, "CAMERA_LIMIT_STOP_COMMAND_FAILED", it.localizedMessage ?: "gagal mengirim perintah stop")
             }
         }
         remoteCameraActiveSessionId = null
