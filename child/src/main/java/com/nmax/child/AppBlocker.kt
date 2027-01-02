@@ -3,7 +3,6 @@ package com.nmax.child
 import android.accessibilityservice.AccessibilityService
 import android.os.SystemClock
 import android.widget.Toast
-import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 
 /**
@@ -28,9 +27,8 @@ internal class AppBlocker(private val service: AccessibilityService) {
             AppBlockPreferences.applySnapshot(service, enabled = false, apps = emptySet())
             return
         }
-        listener = FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
+        listener = PairingDocObserver.subscribe(code) { snapshot, error ->
+                if (error != null || snapshot == null || !snapshot.exists()) return@subscribe
                 val apps = (snapshot.get("blockedApps") as? List<*>)
                     ?.filterIsInstance<String>().orEmpty().toSet()
                 AppBlockPreferences.applySnapshot(
