@@ -15,8 +15,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Handles LiveKit room events and delegates app-specific state changes through callbacks.
- * Session recovery policy remains explicit: camera reconnects stop the session rather than
- * silently restarting the Child camera; screen mirroring keeps its existing reconnect behavior.
+ * Live Camera keeps the same room and last rendered frame during a 30-second reconnect grace;
+ * screen mirroring retains its existing reconnect behavior.
  */
 internal class RemoteRoomEventHandler(
     private val isSessionActive: (String) -> Boolean,
