@@ -8,6 +8,10 @@ import io.livekit.android.room.track.RemoteAudioTrack
 import io.livekit.android.room.track.RemoteTrackPublication
 import io.livekit.android.room.track.VideoTrack
 import livekit.org.webrtc.VideoSink
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Handles LiveKit room events and delegates app-specific state changes through callbacks.
@@ -41,8 +45,52 @@ internal class RemoteRoomEventHandler(
     private val postResolutionRecovery: (Long, () -> Unit) -> Unit,
     private val recordTrackCleared: () -> Unit,
     private val subscriptionFailed: (String, String?) -> Unit,
-    private val showSubscriptionFailure: (String, String?) -> Unit
+    private val showSubscriptionFailure: (String, String?) -> Unit,
+    private val scope: CoroutineScope
 ) {
+    private var cameraRecoveryJob: Job? = null
+    private var recoveringCameraRoom: Room? = null
+    private var expiredCameraRoom: Room? = null
+
+    private fun beginCameraRecovery(candidateRoom: Room, reason: String) {
+        if (recoveringCameraRoom === candidateRoom && cameraRecoveryJob?.isActive == true) return
+        recoveringCameraRoom = candidateRoom
+        cameraReconnecting()
+        setStatus("$reason Gambar terakhir dipertahankan. Mencoba menyambungkan kembali selama 30 detik…")
+        showStatus()
+        cameraRecoveryJob?.cancel()
+        cameraRecoveryJob = scope.launch {
+            delay(CAMERA_RECONNECT_GRACE_MS)
+            if (recoveringCameraRoom !== candidateRoom) return@launch
+            recoveringCameraRoom = null
+            cameraRecoveryJob = null
+            expiredCameraRoom = candidateRoom
+            cameraDisconnected()
+            getVideoTrack()?.let { track -> getFrameSink()?.let { sink -> track.removeRenderer(sink) } }
+            setFrameSink(null)
+            setVideoTrack(null)
+            resetFrameState()
+            hideLiveIndicators()
+            hideRenderer()
+            setStatus("Koneksi Live Camera tidak pulih dalam 30 detik. Sesi dihentikan.")
+            showCameraSearch("Koneksi Live Camera tidak pulih dalam 30 detik. Kamera nmaX kembali siaga. Tekan Coba Lagi untuk memulai sesi baru.")
+            try { candidateRoom.disconnect() } catch (_: Throwable) { }
+        }
+    }
+
+    private fun completeCameraRecovery(candidateRoom: Room) {
+        if (recoveringCameraRoom !== candidateRoom) return
+        cameraRecoveryJob?.cancel()
+        cameraRecoveryJob = null
+        recoveringCameraRoom = null
+        cameraReconnected()
+        setStatus("Koneksi pulih. Melanjutkan Live Camera…")
+        showStatus()
+    }
+
+    private companion object {
+        const val CAMERA_RECONNECT_GRACE_MS = 30_000L
+    }
     fun handle(
         event: RoomEvent,
         feature: String,
@@ -62,16 +110,9 @@ internal class RemoteRoomEventHandler(
                     showStatus()
                     sendScreenStop(code)
                 }
-                if (feature == "camera" && isSessionActive("camera") && !isCameraStartPending()) {
-                    cameraDisconnected()
-                    getVideoTrack()?.let { track -> getFrameSink()?.let { sink -> track.removeRenderer(sink) } }
-                    setFrameSink(null)
-                    setVideoTrack(null)
-                    resetFrameState()
-                    hideLiveIndicators()
-                    hideRenderer()
-                    setStatus("Sesi kamera terputus. Kamera nmaX tetap mati sampai Anda mencoba lagi.")
-                    showCameraSearch("Koneksi Live Camera terputus. Kamera nmaX tetap standby sampai Anda mencoba lagi.")
+                if (feature == "camera" && isSessionActive("camera") && !isCameraStartPending() &&
+                    expiredCameraRoom !== candidateRoom) {
+                    beginCameraRecovery(candidateRoom, "Koneksi Live Camera terputus.")
                 }
             }
             is RoomEvent.Reconnecting -> {
@@ -80,13 +121,11 @@ internal class RemoteRoomEventHandler(
                     showStatus()
                 }
                 if (feature == "camera" && isSessionActive("camera") && !isCameraStartPending()) {
-                    cameraReconnecting()
-                    showCameraSearch("Koneksi ke nmaX terputus. Sesi dihentikan dan kamera tetap standby sampai Anda mencoba lagi.")
-                    candidateRoom.disconnect()
+                    beginCameraRecovery(candidateRoom, "Koneksi ke nmaX terganggu.")
                 }
             }
             is RoomEvent.Reconnected -> {
-                if (feature == "camera") cameraReconnected()
+                if (feature == "camera") completeCameraRecovery(candidateRoom)
                 if (feature == "screen" && isSessionActive("screen")) {
                     setStatus("Koneksi pulih. Menunggu gambar layar nmaX…")
                     showStatus()
@@ -105,8 +144,9 @@ internal class RemoteRoomEventHandler(
             }
             is RoomEvent.TrackUnsubscribed -> {
                 val track = event.track
-                if (feature == "camera" && track is VideoTrack) trackUnsubscribed(track)
-                if (track is VideoTrack && getVideoTrack() === track) {
+                if (feature == "camera" && track is VideoTrack && recoveringCameraRoom !== candidateRoom) trackUnsubscribed(track)
+                if (track is VideoTrack && getVideoTrack() === track &&
+                    !(feature == "camera" && recoveringCameraRoom === candidateRoom)) {
                     val resolutionSwitchInProgress = feature == "camera" && isResolutionSwitchInProgress()
                     getFrameSink()?.let { sink -> track.removeRenderer(sink) }
                     track.removeRenderer(renderer)
