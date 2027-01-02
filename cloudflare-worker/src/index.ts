@@ -1,5 +1,4 @@
 import { AccessToken } from "livekit-server-sdk";
-import { buildAgoraCameraToken, decryptAgoraConfig, encryptAgoraConfig, type AgoraCameraConfig } from "./agora";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
 interface Env {
@@ -157,7 +156,7 @@ export default {
       return json({ error: "invalid_firebase_token" }, 401);
     }
 
-    let body: { action?: string; url?: string; apiKey?: string; apiSecret?: string; appId?: string; appCertificate?: string; slot?: number; status?: string; pairingCode?: string; role?: string; feature?: string; excludedServerSlots?: unknown; preferredServerSlot?: unknown; serverSlotStart?: unknown; serverSlotEnd?: unknown };
+    let body: { action?: string; url?: string; apiKey?: string; apiSecret?: string; slot?: number; status?: string; pairingCode?: string; role?: string; feature?: string; excludedServerSlots?: unknown; preferredServerSlot?: unknown; serverSlotStart?: unknown; serverSlotEnd?: unknown };
     try {
       body = await request.json() as typeof body;
     } catch {
@@ -165,131 +164,12 @@ export default {
     }
 
     if (body.action === "save_server_config" || body.action === "get_server_status" || body.action === "reset_server_status" ||
-        body.action === "probe_server" || body.action === "report_probe_status" ||
-        body.action === "save_agora_camera_config" || body.action === "get_agora_camera_status" ||
-        body.action === "delete_agora_camera_config" || body.action === "save_agora_screen_mirror_config" ||
-        body.action === "get_agora_screen_mirror_status" || body.action === "delete_agora_screen_mirror_config") {
+        body.action === "probe_server" || body.action === "report_probe_status") {
       if (claims.firebase?.sign_in_provider !== "google.com") return json({ error: "owner_google_account_required" }, 403);
       const memberUrl = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/familyUsers/${claims.sub}`;
       const memberResponse = await fetch(memberUrl, { headers: { authorization: `Bearer ${match[1]}` } });
       if (memberResponse.ok) return json({ error: "family_owner_only" }, 403);
       if (memberResponse.status !== 404 && !memberResponse.ok) return json({ error: "owner_verification_failed" }, 403);
-
-      if (body.action === "save_agora_screen_mirror_config") {
-        const slot = body.slot;
-        const appId = body.appId?.trim() ?? "";
-        const appCertificate = body.appCertificate?.trim() ?? "";
-        if (!Number.isInteger(slot) || Number(slot) < 1 || Number(slot) > 15 ||
-            !/^[0-9a-f]{32}$/i.test(appId) || !/^[0-9a-f]{32}$/i.test(appCertificate)) {
-          return json({ error: "invalid_agora_screen_mirror_config" }, 400);
-        }
-        try {
-          const config: AgoraCameraConfig = { slot: Number(slot), appId, appCertificate };
-          const encrypted = await encryptAgoraConfig(env.LIVEKIT_CONFIG_ENCRYPTION_KEY, config);
-          await env.LIVEKIT_CONFIG_DB.prepare(
-            "INSERT INTO agora_screen_mirror_configs (owner_uid, slot, encrypted_config, updated_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(owner_uid, slot) DO UPDATE SET encrypted_config = excluded.encrypted_config, updated_at = CURRENT_TIMESTAMP"
-          ).bind(claims.sub, Number(slot), encrypted).run();
-          return json({ saved: true, slot: Number(slot) });
-        } catch {
-          return json({ error: "agora_screen_mirror_config_save_failed" }, 500);
-        }
-      }
-
-      if (body.action === "delete_agora_screen_mirror_config") {
-        const slot = body.slot;
-        if (!Number.isInteger(slot) || Number(slot) < 1 || Number(slot) > 15) {
-          return json({ error: "invalid_server_slot" }, 400);
-        }
-        await env.LIVEKIT_CONFIG_DB.prepare(
-          "DELETE FROM agora_screen_mirror_configs WHERE owner_uid = ? AND slot = ?"
-        ).bind(claims.sub, Number(slot)).run();
-        return json({ deleted: true, slot: Number(slot) });
-      }
-
-      if (body.action === "get_agora_screen_mirror_status") {
-        const statuses: Array<{ slot: number; status: string; configured: boolean; appId?: string }> = [];
-        for (let slot = 1; slot <= 15; slot++) {
-          const row = await env.LIVEKIT_CONFIG_DB.prepare(
-            "SELECT encrypted_config FROM agora_screen_mirror_configs WHERE owner_uid = ? AND slot = ?"
-          ).bind(claims.sub, slot).first<{ encrypted_config: string }>();
-          if (!row?.encrypted_config) {
-            statuses.push({ slot, status: "not_configured", configured: false });
-            continue;
-          }
-          try {
-            const config = await decryptAgoraConfig(env.LIVEKIT_CONFIG_ENCRYPTION_KEY, row.encrypted_config);
-            statuses.push({ slot, status: "ready", configured: true, appId: config.appId });
-          } catch {
-            statuses.push({ slot, status: "invalid_credentials", configured: true });
-          }
-        }
-        return json({ statuses });
-      }
-
-      if (body.action === "save_agora_camera_config") {
-        const slot = body.slot;
-        const appId = body.appId?.trim() ?? "";
-        const appCertificate = body.appCertificate?.trim() ?? "";
-        if (!Number.isInteger(slot) || Number(slot) < 1 || Number(slot) > 15 ||
-            !/^[0-9a-f]{32}$/i.test(appId) || !/^[0-9a-f]{32}$/i.test(appCertificate)) {
-          return json({ error: "invalid_agora_camera_config" }, 400);
-        }
-        try {
-          const config: AgoraCameraConfig = { slot: Number(slot), appId, appCertificate };
-          const encrypted = await encryptAgoraConfig(env.LIVEKIT_CONFIG_ENCRYPTION_KEY, config);
-          await env.LIVEKIT_CONFIG_DB.prepare(
-            "INSERT INTO agora_live_camera_configs (owner_uid, slot, encrypted_config, updated_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(owner_uid, slot) DO UPDATE SET encrypted_config = excluded.encrypted_config, updated_at = CURRENT_TIMESTAMP"
-          ).bind(claims.sub, Number(slot), encrypted).run();
-          await env.LIVEKIT_CONFIG_DB.prepare(
-            "DELETE FROM agora_live_camera_health WHERE owner_uid = ? AND slot = ?"
-          ).bind(claims.sub, Number(slot)).run();
-          return json({ saved: true, slot: Number(slot) });
-        } catch {
-          return json({ error: "agora_camera_config_save_failed" }, 500);
-        }
-      }
-
-      if (body.action === "delete_agora_camera_config") {
-        const slot = body.slot;
-        if (!Number.isInteger(slot) || Number(slot) < 1 || Number(slot) > 15) {
-          return json({ error: "invalid_server_slot" }, 400);
-        }
-        await env.LIVEKIT_CONFIG_DB.prepare(
-          "DELETE FROM agora_live_camera_configs WHERE owner_uid = ? AND slot = ?"
-        ).bind(claims.sub, Number(slot)).run();
-        await env.LIVEKIT_CONFIG_DB.prepare(
-          "DELETE FROM agora_live_camera_health WHERE owner_uid = ? AND slot = ?"
-        ).bind(claims.sub, Number(slot)).run();
-        return json({ deleted: true, slot: Number(slot) });
-      }
-
-      if (body.action === "get_agora_camera_status") {
-        const statuses: Array<{ slot: number; status: string; configured: boolean; appId?: string }> = [];
-        for (let slot = 1; slot <= 15; slot++) {
-          const row = await env.LIVEKIT_CONFIG_DB.prepare(
-            "SELECT encrypted_config FROM agora_live_camera_configs WHERE owner_uid = ? AND slot = ?"
-          ).bind(claims.sub, slot).first<{ encrypted_config: string }>();
-          if (!row?.encrypted_config) {
-            statuses.push({ slot, status: "not_configured", configured: false });
-            continue;
-          }
-          try {
-            const config = await decryptAgoraConfig(env.LIVEKIT_CONFIG_ENCRYPTION_KEY, row.encrypted_config);
-            const health = await env.LIVEKIT_CONFIG_DB.prepare(
-              "SELECT status FROM agora_live_camera_health WHERE owner_uid = ? AND slot = ?"
-            ).bind(claims.sub, slot).first<{ status: string }>();
-            statuses.push({
-              slot,
-              status: health?.status ?? "ready",
-              configured: true,
-              appId: config.appId
-            });
-          } catch {
-            statuses.push({ slot, status: "invalid_credentials", configured: true });
-          }
-        }
-        return json({ statuses });
-      }
 
       if (body.action === "reset_server_status") {
         const slot = body.slot;
@@ -445,7 +325,7 @@ export default {
     const role = body.role ?? "";
     const feature = body.feature ?? "";
     if (!/^\d{8}$/.test(code) || !["parent", "child"].includes(role) ||
-        !["camera", "audio", "screen", "media", "agora_camera", "agora_screen_mirror"].includes(feature)) {
+        !["camera", "audio", "screen", "media"].includes(feature)) {
       return json({ error: "invalid_request" }, 400);
     }
 
@@ -491,183 +371,6 @@ export default {
       if (!authorized) {
         return json({ error: "parent_uid_mismatch" }, 403);
       }
-    }
-
-    if (feature === "agora_screen_mirror") {
-      await env.LIVEKIT_CONFIG_DB.prepare(
-        "DELETE FROM agora_screen_mirror_sessions WHERE expires_at <= ?"
-      ).bind(Date.now()).run();
-      const channel = `promagh-screen-${code}`;
-      const requestedSlot =
-        typeof body.preferredServerSlot === "number" &&
-        Number.isInteger(body.preferredServerSlot) &&
-        body.preferredServerSlot >= 1 &&
-        body.preferredServerSlot <= 15
-          ? body.preferredServerSlot
-          : 0;
-      const loadScreenConfig = async (slot: number): Promise<AgoraCameraConfig | null> => {
-        if (slot < 1 || slot > 15) return null;
-        const row = await env.LIVEKIT_CONFIG_DB.prepare(
-          "SELECT encrypted_config FROM agora_screen_mirror_configs WHERE owner_uid = ? AND slot = ?"
-        ).bind(parentUid, slot).first<{ encrypted_config: string }>();
-        if (!row?.encrypted_config) return null;
-        try { return await decryptAgoraConfig(env.LIVEKIT_CONFIG_ENCRYPTION_KEY, row.encrypted_config); }
-        catch { return null; }
-      };
-
-      let selected: AgoraCameraConfig | null = null;
-      let sessionId = "";
-      if (role === "parent") {
-        if (requestedSlot > 0) {
-          selected = await loadScreenConfig(requestedSlot);
-          if (!selected) return json({ error: "preferred_agora_screen_mirror_slot_unavailable", serverSlot: requestedSlot }, 503);
-        } else {
-          for (let slot = 1; slot <= 15 && !selected; slot++) selected = await loadScreenConfig(slot);
-        }
-        if (!selected) return json({ error: "no_agora_screen_mirror_slot_available" }, 503);
-
-        // Server selection is session state, not a pairingCodes field: the active
-        // Firestore Rules intentionally do not allow remoteScreenServerSlot.
-        sessionId = crypto.randomUUID();
-        const expiresAt = Date.now() + 10 * 60 * 1000;
-        await env.LIVEKIT_CONFIG_DB.prepare(
-          "INSERT INTO agora_screen_mirror_sessions (owner_uid, pairing_code, child_uid, slot, session_id, expires_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(owner_uid, pairing_code) DO UPDATE SET child_uid = excluded.child_uid, slot = excluded.slot, session_id = excluded.session_id, expires_at = excluded.expires_at, updated_at = CURRENT_TIMESTAMP"
-        ).bind(parentUid, code, childUid, selected.slot, sessionId, expiresAt).run();
-      } else {
-        // Child can obtain a token only after Parent has issued screen_on and
-        // created a short-lived session. The exact slot is read from D1.
-        if (stringField(fields, "remoteScreenCommand") !== "screen_on") {
-          return json({ error: "agora_screen_mirror_not_requested" }, 409);
-        }
-        const session = await env.LIVEKIT_CONFIG_DB.prepare(
-          "SELECT slot, session_id, child_uid, expires_at FROM agora_screen_mirror_sessions WHERE owner_uid = ? AND pairing_code = ?"
-        ).bind(parentUid, code).first<{ slot: number; session_id: string; child_uid: string; expires_at: number }>();
-        if (!session || session.expires_at <= Date.now()) {
-          return json({ error: "agora_screen_mirror_session_missing_or_expired" }, 409);
-        }
-        if (session.child_uid !== childUid) return json({ error: "agora_screen_mirror_child_mismatch" }, 403);
-        if (requestedSlot > 0 && requestedSlot !== session.slot) {
-          return json({ error: "agora_screen_mirror_slot_mismatch", serverSlot: session.slot }, 409);
-        }
-        selected = await loadScreenConfig(session.slot);
-        if (!selected) return json({ error: "agora_screen_mirror_slot_unavailable", serverSlot: session.slot }, 503);
-        sessionId = session.session_id;
-      }
-
-      const uid = role === "parent" ? 2001 : 2002;
-      // Parent is subscribe-only; Child receives only join + screen-video publish.
-      const token = await buildAgoraCameraToken(
-        selected,
-        channel,
-        uid,
-        role === "parent" ? [1] : [1, 2, 3]
-      );
-      return json({
-        appId: selected.appId,
-        channel,
-        uid,
-        participantToken: token,
-        serverSlot: selected.slot,
-        sessionId,
-        feature: "agora_screen_mirror"
-      });
-    }
-
-    if (feature === "agora_camera") {
-      const channel = `promagh-agora-${code}`;
-      const requestedSlot =
-        typeof body.preferredServerSlot === "number" &&
-        Number.isInteger(body.preferredServerSlot) &&
-        body.preferredServerSlot >= 1 &&
-        body.preferredServerSlot <= 15
-          ? body.preferredServerSlot
-          : 0;
-      const loadConfig = async (slot: number): Promise<{ config: AgoraCameraConfig; status: string } | null> => {
-        if (slot < 1 || slot > 15) return null;
-        const row = await env.LIVEKIT_CONFIG_DB.prepare(
-          "SELECT encrypted_config FROM agora_live_camera_configs WHERE owner_uid = ? AND slot = ?"
-        ).bind(parentUid, slot).first<{ encrypted_config: string }>();
-        if (!row?.encrypted_config) return null;
-        try {
-          const config = await decryptAgoraConfig(env.LIVEKIT_CONFIG_ENCRYPTION_KEY, row.encrypted_config);
-          const health = await env.LIVEKIT_CONFIG_DB.prepare(
-            "SELECT status FROM agora_live_camera_health WHERE owner_uid = ? AND slot = ?"
-          ).bind(parentUid, slot).first<{ status: string }>();
-          const status = health?.status ?? "ready";
-          if (status === "quota_exhausted" || status === "invalid_credentials") return null;
-          return { config, status };
-        } catch {
-          return null;
-        }
-      };
-
-      if (body.action === "report_agora_camera_status") {
-        const slot = body.slot;
-        const reported = body.status;
-        if (!Number.isInteger(slot) || Number(slot) < 1 || Number(slot) > 15 ||
-            !["active", "invalid_credentials"].includes(reported ?? "")) {
-          return json({ error: "invalid_agora_camera_status" }, 400);
-        }
-        if (role === "child") {
-          const parentSessionId = stringField(fields, "remoteCameraSessionId");
-          const sessionPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{10}(0[1-9a-f])$/i;
-          const parentSelectedSlot = sessionPattern.test(parentSessionId)
-            ? Number.parseInt(parentSessionId.slice(-2), 16)
-            : 0;
-          if (parentSelectedSlot !== Number(slot)) {
-            return json({ error: "parent_selected_agora_slot_mismatch" }, 409);
-          }
-        }
-        await env.LIVEKIT_CONFIG_DB.prepare(
-          "INSERT INTO agora_live_camera_health (owner_uid, slot, status, last_join_at, last_error, updated_at) VALUES (?, ?, ?, CASE WHEN ? = 'active' THEN CURRENT_TIMESTAMP ELSE NULL END, ?, CURRENT_TIMESTAMP) ON CONFLICT(owner_uid, slot) DO UPDATE SET status = excluded.status, last_join_at = CASE WHEN excluded.status = 'active' THEN CURRENT_TIMESTAMP ELSE agora_live_camera_health.last_join_at END, last_error = excluded.last_error, updated_at = CURRENT_TIMESTAMP"
-        ).bind(parentUid, Number(slot), reported, reported, reported === "active" ? null : reported).run();
-        return json({ saved: true, slot: Number(slot), status: reported });
-      }
-
-      let selected: { config: AgoraCameraConfig; status: string } | null = null;
-      if (role === "child") {
-        if (requestedSlot < 1) return json({ error: "parent_selected_agora_slot_required" }, 409);
-        // The slot is encoded in the existing Agora UUID session ID written by
-        // Promagh. This prevents nmaX from selecting a different slot itself.
-        const parentSessionId = stringField(fields, "remoteCameraSessionId");
-        const sessionPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{10}(0[1-9a-f])$/i;
-        const parentSelectedSlot = sessionPattern.test(parentSessionId)
-          ? Number.parseInt(parentSessionId.slice(-2), 16)
-          : 0;
-        if (parentSelectedSlot !== requestedSlot) {
-          return json({ error: "parent_selected_agora_slot_mismatch", serverSlot: parentSelectedSlot }, 409);
-        }
-        selected = await loadConfig(requestedSlot);
-        if (!selected) return json({ error: "parent_selected_agora_slot_unavailable", serverSlot: requestedSlot }, 503);
-      } else {
-        if (requestedSlot > 0) {
-          selected = await loadConfig(requestedSlot);
-          if (!selected) return json({ error: "preferred_agora_camera_slot_unavailable", serverSlot: requestedSlot }, 503);
-        } else {
-          const candidates: Array<{ config: AgoraCameraConfig; status: string }> = [];
-          for (let slot = 1; slot <= 15; slot++) {
-            const candidate = await loadConfig(slot);
-            if (candidate) candidates.push(candidate);
-          }
-          candidates.sort((a, b) =>
-            (a.status === "active" ? 0 : 1) - (b.status === "active" ? 0 : 1) ||
-            a.config.slot - b.config.slot
-          );
-          selected = candidates[0] ?? null;
-        }
-        if (!selected) return json({ error: "no_agora_camera_slot_available" }, 503);
-      }
-
-      const uid = role === "parent" ? 1001 : 1002;
-      const token = await buildAgoraCameraToken(selected.config, channel, uid);
-      return json({
-        appId: selected.config.appId,
-        channel,
-        uid,
-        participantToken: token,
-        serverSlot: selected.config.slot,
-        feature: "agora_camera"
-      });
     }
 
     if (body.action === "report_server_status") {
