@@ -100,6 +100,7 @@ class DeviceStatusService : Service() {
     private val remoteGalleryThumbnailMutex = Mutex()
     private var remoteMediaConnectJob: Job? = null
     private var lastRemoteMediaStatusError: String? = null
+    private val remoteMediaStatusSeq = java.util.concurrent.atomic.AtomicLong(0L)
     private val tick = object : Runnable {
         override fun run() {
             sendStatus()
@@ -204,12 +205,10 @@ class DeviceStatusService : Service() {
         val code = NmaxPreferences.get(this).getString("paired_code", null)
             ?.takeIf { it.isNotBlank() } ?: return
         remoteScreenListener?.remove()
-        remoteScreenListener = FirebaseFirestore.getInstance()
-            .collection("pairingCodes").document(code)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
-                val command = snapshot.getString("remoteScreenCommand") ?: return@addSnapshotListener
-                val timestamp = snapshot.getTimestamp("remoteScreenCommandAt") ?: return@addSnapshotListener
+        remoteScreenListener = PairingDocObserver.subscribe(code) { snapshot, error ->
+                if (error != null || snapshot == null || !snapshot.exists()) return@subscribe
+                val command = snapshot.getString("remoteScreenCommand") ?: return@subscribe
+                val timestamp = snapshot.getTimestamp("remoteScreenCommandAt") ?: return@subscribe
                 val commandAt = timestamp.seconds * 1_000_000_000L + timestamp.nanoseconds
                 if (!hasInitialRemoteScreenSnapshot) {
                     hasInitialRemoteScreenSnapshot = true
@@ -218,9 +217,9 @@ class DeviceStatusService : Service() {
                     if (command == "screen_on" && ageMs in 0..REMOTE_SCREEN_REQUEST_MAX_AGE_MS) {
                         showRemoteScreenRequestNotification()
                     }
-                    return@addSnapshotListener
+                    return@subscribe
                 }
-                if (commandAt <= lastRemoteScreenCommandAt) return@addSnapshotListener
+                if (commandAt <= lastRemoteScreenCommandAt) return@subscribe
                 lastRemoteScreenCommandAt = commandAt
                 if (command == "screen_on") {
                     showRemoteScreenRequestNotification()
@@ -239,12 +238,10 @@ class DeviceStatusService : Service() {
         val code = NmaxPreferences.get(this).getString("paired_code", null)
             ?.takeIf { it.isNotBlank() } ?: return
         remoteCameraListener?.remove()
-        remoteCameraListener = FirebaseFirestore.getInstance()
-            .collection("pairingCodes").document(code)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
-                val command = snapshot.getString("remoteCameraCommand") ?: return@addSnapshotListener
-                val timestamp = snapshot.getTimestamp("remoteCameraCommandAt") ?: return@addSnapshotListener
+        remoteCameraListener = PairingDocObserver.subscribe(code) { snapshot, error ->
+                if (error != null || snapshot == null || !snapshot.exists()) return@subscribe
+                val command = snapshot.getString("remoteCameraCommand") ?: return@subscribe
+                val timestamp = snapshot.getTimestamp("remoteCameraCommandAt") ?: return@subscribe
                 val commandAt = timestamp.seconds * 1_000_000_000L + timestamp.nanoseconds
                 if (!hasInitialRemoteCameraSnapshot) {
                     hasInitialRemoteCameraSnapshot = true
@@ -259,9 +256,9 @@ class DeviceStatusService : Service() {
                             )
                         }
                     }
-                    return@addSnapshotListener
+                    return@subscribe
                 }
-                if (commandAt <= lastRemoteCameraCommandAt) return@addSnapshotListener
+                if (commandAt <= lastRemoteCameraCommandAt) return@subscribe
                 lastRemoteCameraCommandAt = commandAt
                 val sessionId = snapshot.getString("remoteCameraSessionId").orEmpty()
                 if (command == "start") {
@@ -279,9 +276,7 @@ class DeviceStatusService : Service() {
         val code = NmaxPreferences.get(this).getString("paired_code", null)
             ?.takeIf { it.isNotBlank() } ?: return
         remoteMediaListener?.remove()
-        remoteMediaListener = FirebaseFirestore.getInstance()
-            .collection("pairingCodes").document(code)
-            .addSnapshotListener { snapshot, error ->
+        remoteMediaListener = PairingDocObserver.subscribe(code) { snapshot, error ->
                 if (error != null) {
                     val firestoreError = error as? FirebaseFirestoreException
                     recordRemoteMediaDiagnostic(
@@ -289,17 +284,17 @@ class DeviceStatusService : Service() {
                         "code=${firestoreError?.code ?: error.javaClass.simpleName}; message=${error.localizedMessage ?: "tanpa detail"}"
                     )
                     Log.e("nmaX-RemoteMedia", "Listener perintah Remote Media gagal membaca Firestore", error)
-                    return@addSnapshotListener
+                    return@subscribe
                 }
                 if (snapshot == null || !snapshot.exists()) {
                     recordRemoteMediaDiagnostic(
                         "NMAX_REMOTE_MEDIA_FIRESTORE_SNAPSHOT_EMPTY",
                         "snapshotNull=${snapshot == null}; exists=${snapshot?.exists()}"
                     )
-                    return@addSnapshotListener
+                    return@subscribe
                 }
-                val command = snapshot.getString("remoteMediaCommand") ?: return@addSnapshotListener
-                val timestamp = snapshot.getTimestamp("remoteMediaCommandAt") ?: return@addSnapshotListener
+                val command = snapshot.getString("remoteMediaCommand") ?: return@subscribe
+                val timestamp = snapshot.getTimestamp("remoteMediaCommandAt") ?: return@subscribe
                 val commandAt = timestamp.seconds * 1_000_000_000L + timestamp.nanoseconds
                 val prefs = NmaxPreferences.get(this)
                 if (!hasInitialRemoteMediaSnapshot) {
@@ -314,9 +309,9 @@ class DeviceStatusService : Service() {
                         prefs.edit().putLong("remote_media_last_command_at", commandAt).apply()
                         handleRemoteMediaCommand(code, snapshot)
                     }
-                    return@addSnapshotListener
+                    return@subscribe
                 }
-                if (commandAt <= lastRemoteMediaCommandAt) return@addSnapshotListener
+                if (commandAt <= lastRemoteMediaCommandAt) return@subscribe
                 lastRemoteMediaCommandAt = commandAt
                 prefs.edit().putLong("remote_media_last_command_at", commandAt).apply()
                 handleRemoteMediaCommand(code, snapshot)
@@ -332,10 +327,8 @@ class DeviceStatusService : Service() {
         val code = NmaxPreferences.get(this).getString("paired_code", null)
             ?.takeIf { it.isNotBlank() } ?: return
         appBlockListener?.remove()
-        appBlockListener = FirebaseFirestore.getInstance()
-            .collection("pairingCodes").document(code)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
+        appBlockListener = PairingDocObserver.subscribe(code) { snapshot, error ->
+                if (error != null || snapshot == null || !snapshot.exists()) return@subscribe
                 val apps = (snapshot.get("blockedApps") as? List<*>)
                     ?.filterIsInstance<String>()?.toSet().orEmpty()
                 AppBlockPreferences.applySnapshot(
@@ -1104,13 +1097,14 @@ class DeviceStatusService : Service() {
     }
 
     private suspend fun updateRemoteMediaStatus(code: String, status: String, message: String): Boolean {
+        val seq = remoteMediaStatusSeq.incrementAndGet()
         val document = FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
         var lastError: Exception? = null
 
-        // Retry only transient transport/backend failures. Permission and authentication
-        // errors are deterministic and must be surfaced immediately, not disguised as
-        // a weak network connection.
+        // Retry only transient transport/backend failures. Stop immediately if a
+        // newer status update supersedes this one to avoid piling stale writes.
         for (attempt in 1..4) {
+            if (remoteMediaStatusSeq.get() != seq) return false
             try {
                 document.update(
                     mapOf(
@@ -1140,8 +1134,8 @@ class DeviceStatusService : Service() {
                         "code=${firestoreError?.code ?: error.javaClass.simpleName}): ${error.localizedMessage}",
                     error
                 )
-                if (!retryable || attempt == 4) break
-                delay(750L * (1L shl (attempt - 1)))
+                if (!retryable || attempt == 4 || remoteMediaStatusSeq.get() != seq) break
+                delay(1_000L * (1L shl (attempt - 1)))
             }
         }
 
@@ -1468,23 +1462,26 @@ class DeviceStatusService : Service() {
                     val prefs = NmaxPreferences.get(this@DeviceStatusService)
                     // Versioned key forces an initial icon-inclusive inventory upload.
                     // Incomplete icon uploads are retried no more often than every 15 minutes.
-                    val installedAppsSignatureKey = "installed_apps_icon_signature_v2_$code"
-                    val installedAppsRetryAtKey = "installed_apps_icon_retry_at_v1_$code"
-                    val signatureChanged = installedAppsSignature != prefs.getString(installedAppsSignatureKey, null)
-                    val retryDue = System.currentTimeMillis() -
-                        prefs.getLong(installedAppsRetryAtKey, 0L) >= 15 * 60 * 1000L
+                    val installedAppsSignatureKey = "installed_apps_icon_signature_v3_$code"
+                    val installedAppsRetryAtKey = "installed_apps_icon_retry_at_v2_$code"
+                    val recentAppsSignatureKey = "recent_apps_signature_v2_$code"
+                    val signatureChanged = installedAppsSignature != null &&
+                        installedAppsSignature != prefs.getString(installedAppsSignatureKey, null)
+                    val lastRetryAt = prefs.getLong(installedAppsRetryAtKey, 0L)
+                    val retryDue = lastRetryAt > 0L &&
+                        System.currentTimeMillis() - lastRetryAt >= 15 * 60 * 1000L
                     var installedAppsIconsComplete = true
+                    var installedAppsPayload: List<Map<String, Any>>? = null
                     if (installedApps != null && (signatureChanged || retryDue)) {
                         // Give every installed app the same share of the aggregate
-                        // Base64 budget. Unused space from small icons is deliberately
-                        // not reassigned to later apps, so list order cannot affect
-                        // the maximum icon size allocated to an app.
+                        // Base64 budget. Stored in `deviceData/installedApps` so the
+                        // 30-second heartbeat on `pairingCodes/{code}` stays tiny.
                         val perAppIconBudget = if (installedApps.isNotEmpty()) {
                             maxInstalledAppIconPayloadChars / installedApps.size
                         } else {
                             0
                         }
-                        update["installedApps"] = installedApps.map { app ->
+                        installedAppsPayload = installedApps.take(MAX_INSTALLED_APPS).map { app ->
                             val packageName = (app["packageName"] as? String).orEmpty()
                             val iconPng = if (packageName.isNotBlank() && perAppIconBudget > 0) {
                                 encodeInstalledAppIcon(packageName, perAppIconBudget)
@@ -1502,24 +1499,43 @@ class DeviceStatusService : Service() {
                             }
                         }
                     }
-                    if (recentApps != null &&
-                        recentAppsSignature != prefs.getString("recent_apps_signature", null)) {
-                        update["recentApps"] = recentApps
-                    }
+                    val recentAppsChanged = recentApps != null &&
+                        recentAppsSignature != prefs.getString(recentAppsSignatureKey, null)
 
-                    // Menunggu write selesai (await) alih-alih fire-and-forget, agar
-                    // guard statusSyncJob?.isActive di atas benar-benar mencegah
-                    // heartbeat berikutnya menumpuk write baru di atas write yang
-                    // belum selesai (terutama saat offline/koneksi lambat).
+                    // Wait for all writes to finish (.await()) so statusSyncJob?.isActive
+                    // prevents stacking new heartbeat writes while offline or slow.
                     try {
-                        FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
-                            .update(update).await()
+                        val pairingRef = FirebaseFirestore.getInstance()
+                            .collection("pairingCodes").document(code)
+                        val deviceDataRef = pairingRef.collection("deviceData")
+                        var wroteInstalledApps = false
+                        var wroteRecentApps = false
+
+                        if (installedAppsPayload != null) {
+                            deviceDataRef.document("installedApps").set(
+                                hashMapOf<String, Any>(
+                                    "items" to installedAppsPayload,
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            ).await()
+                            update["installedAppsUpdatedAt"] = FieldValue.serverTimestamp()
+                            wroteInstalledApps = true
+                        }
+                        if (recentAppsChanged && recentApps != null) {
+                            deviceDataRef.document("recentApps").set(
+                                hashMapOf<String, Any>(
+                                    "items" to recentApps.take(10),
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            ).await()
+                            update["recentAppsUpdatedAt"] = FieldValue.serverTimestamp()
+                            wroteRecentApps = true
+                        }
+
+                        pairingRef.update(update).await()
                         recordDiag("heartbeat_success")
                         prefs.edit().apply {
-                            if (installedAppsSignature != null && update.containsKey("installedApps")) {
-                                // Remember which inventory was attempted, even when partial;
-                                // retryDue below controls the next attempt without hammering
-                                // Firestore or repeatedly encoding icons every heartbeat.
+                            if (wroteInstalledApps && installedAppsSignature != null) {
                                 putString(installedAppsSignatureKey, installedAppsSignature)
                                 if (installedAppsIconsComplete) {
                                     remove(installedAppsRetryAtKey)
@@ -1527,10 +1543,10 @@ class DeviceStatusService : Service() {
                                     putLong(installedAppsRetryAtKey, System.currentTimeMillis())
                                 }
                             }
-                            if (recentAppsSignature != null) {
-                                putString("recent_apps_signature", recentAppsSignature)
+                            if (wroteRecentApps && recentAppsSignature != null) {
+                                putString(recentAppsSignatureKey, recentAppsSignature)
                             }
-                        }
+                        }.apply()
                         updateNotification("Status berhasil dikirim ke Parent")
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
@@ -1600,6 +1616,7 @@ class DeviceStatusService : Service() {
                     { it.second.lowercase() },
                     { it.first.packageName }
                 ))
+                .take(MAX_INSTALLED_APPS)
                 .toList()
 
             val sourceSignature = candidates.joinToString("|") {
@@ -1917,6 +1934,7 @@ class DeviceStatusService : Service() {
         private const val REMOTE_MEDIA_CLEANUP_INTERVAL_MS = 15 * 60 * 1000L
         private const val MAX_RECENT_APP_ICON_BASE64_CHARS = 12 * 1024
         private const val APP_ICON_BATCH_SIZE = 40
+        private const val MAX_INSTALLED_APPS = 500
 
     }
 }
