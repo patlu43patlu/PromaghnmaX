@@ -1345,7 +1345,7 @@ class RemoteMediaService : LifecycleService() {
                 val previous = lastDefaultNetwork
                 lastDefaultNetwork = network
                 if (previous != null && previous != network && room != null) {
-                    terminateSessionForNetworkChange("Jaringan default berganti; sesi kamera ditutup tanpa mencoba menyambung ulang.")
+                    scheduleCameraNetworkRecovery("Jaringan default berganti; memberi LiveKit waktu untuk menyambung kembali.")
                 }
             }
 
@@ -1353,7 +1353,7 @@ class RemoteMediaService : LifecycleService() {
                 if (lastDefaultNetwork == network) {
                     lastDefaultNetwork = null
                     if (room != null) {
-                        terminateSessionForNetworkChange("Jaringan default terputus; sesi kamera ditutup.")
+                        scheduleCameraNetworkRecovery("Jaringan default terputus; menunggu pemulihan selama 30 detik.")
                     }
                 }
             }
@@ -1391,19 +1391,27 @@ class RemoteMediaService : LifecycleService() {
                             CameraDiagnostics.record(
                                 this@RemoteMediaService,
                                 "LAST_CAMERA_VIEWER_LEFT",
-                                "penonton Promagh terakhir keluar; menghentikan kamera"
+                                "penonton Promagh terakhir terputus; memberi waktu 30 detik untuk kembali"
                             )
-                            stopRemoteSession()
+                            scheduleCameraNetworkRecovery("Promagh terputus dari room. Menunggu Promagh bergabung kembali selama 30 detik.")
                         }
                     }
                     is RoomEvent.Reconnecting -> {
-                        CameraDiagnostics.record(this@RemoteMediaService, "LIVEKIT_RECONNECTING", "LiveKit kehilangan jalur koneksi; sesi kamera diakhiri agar tidak aktif kembali otomatis")
-                        terminateSessionForNetworkChange("LiveKit kehilangan koneksi. Kamera dihentikan; minta sesi baru dari Promagh.")
+                        CameraDiagnostics.record(this@RemoteMediaService, "LIVEKIT_RECONNECTING", "LiveKit mencoba memulihkan koneksi; kamera dipertahankan selama 30 detik")
+                        scheduleCameraNetworkRecovery("LiveKit sedang menyambungkan kembali. Kamera tetap aktif selama masa pemulihan.")
                     }
                     is RoomEvent.Reconnected -> {
-                        // A network interruption is terminal for this camera session.
-                        // A later LiveKit reconnect must never reactivate camera capture.
-                        CameraDiagnostics.record(this@RemoteMediaService, "LIVEKIT_RECONNECTED_IGNORED", "koneksi pulih setelah sesi kamera diakhiri; tidak membuat sesi baru")
+                        cancelCameraNetworkRecovery("LIVEKIT_RECONNECTED", "Koneksi LiveKit pulih; room dan sesi kamera yang sama dilanjutkan.")
+                    }
+                    is RoomEvent.Disconnected -> {
+                        if (room === targetRoom && remoteCameraReady) {
+                            scheduleCameraNetworkRecovery("Koneksi LiveKit terputus. Menunggu pemulihan room yang sama.")
+                        }
+                    }
+                    is RoomEvent.ParticipantConnected -> {
+                        if (isStandaloneAudioParentIdentity(event.participant.identity?.value)) {
+                            cancelCameraNetworkRecovery("PARENT_VIEWER_RETURNED", "Promagh kembali ke room; sesi kamera dilanjutkan.")
+                        }
                     }
                     else -> Unit
                 }
@@ -1411,20 +1419,28 @@ class RemoteMediaService : LifecycleService() {
         }
     }
 
-    private fun terminateSessionForNetworkChange(reason: String) {
-        val activeRoom = room
-        if (activeRoom == null) return
-        CameraDiagnostics.record(this@RemoteMediaService, "NETWORK_SESSION_TERMINATED", reason)
-        networkRecoveryJob?.cancel()
-        networkRecoveryJob = null
-        pendingAudioEnabled = false
-        pendingRemoteResolution = null
-        connectJob?.cancel()
-        connectJob = null
-        resolutionChangeJob?.cancel()
-        resolutionChangeJob = null
-        disconnectRoom()
-        updateNotification("Mode siaga aktif. Sesi kamera berakhir karena gangguan jaringan; kamera dan mikrofon mati. Tunggu permintaan baru dari Promagh.")
+    private fun scheduleCameraNetworkRecovery(reason: String) {
+        val expectedRoom = room ?: return
+        if (!remoteCameraReady || networkRecoveryJob?.isActive == true) return
+        CameraDiagnostics.record(this@RemoteMediaService, "NETWORK_RECOVERY_GRACE_STARTED", reason)
+        updateNotification("Koneksi terganggu. Kamera dipertahankan; mencoba menyambungkan kembali selama 30 detik…")
+        networkRecoveryJob = scope.launch {
+            delay(NETWORK_HANDOVER_GRACE_MS)
+            if (room !== expectedRoom || !remoteCameraReady) return@launch
+            networkRecoveryJob = null
+            CameraDiagnostics.record(this@RemoteMediaService, "NETWORK_RECOVERY_GRACE_EXPIRED", "koneksi tidak pulih dalam 30 detik; sesi kamera dihentikan")
+            stopRemoteSession()
+            updateNotification("Koneksi tidak pulih dalam 30 detik. Kamera dan mikrofon dimatikan; tunggu permintaan baru dari Promagh.")
+        }
+    }
+
+    private fun cancelCameraNetworkRecovery(event: String, detail: String) {
+        if (networkRecoveryJob?.isActive == true) {
+            networkRecoveryJob?.cancel()
+            networkRecoveryJob = null
+            CameraDiagnostics.record(this@RemoteMediaService, event, detail)
+            updateNotification("Koneksi pulih. Kamera Live Camera tetap aktif; mikrofon mengikuti pengaturan sebelumnya.")
+        }
     }
 
     /**
