@@ -215,7 +215,7 @@ internal class ParentServerManager(
         header.addView(iosFilledButton("Periksa status sekarang") { refreshNow() },
             LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(12) })
         header.addView(iosText(
-            "Promagh mencoba server secara berkelompok: 01–03, 04–06, dan seterusnya. Jika satu kelompok gagal, tekan Coba lagi untuk melanjutkan ke kelompok berikutnya.",
+            "Promagh mencoba server satu per satu selama maksimal 20 detik. Jika belum menemukan server aktif, tekan Coba Lagi untuk melanjutkan pencarian dari slot berikutnya.",
             13f, iosSecondaryLabel
         ).apply { setPadding(dp(2), 0, dp(2), dp(8)) })
         header.addView(iosText(
