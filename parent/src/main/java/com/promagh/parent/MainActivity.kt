@@ -179,6 +179,7 @@ class MainActivity : Activity() {
     internal var remoteConnectJob: Job? = null
     internal var remoteEventJob: Job? = null
     internal var remoteRtcStatsJob: Job? = null
+    internal var remoteCameraSessionLimitJob: Job? = null
     internal var cameraControlsPanel: RemoteCameraControlsPanel? = null
     internal var remoteRenderer: TextureViewRenderer? = null
     internal var remoteFrameSink: VideoSink? = null
