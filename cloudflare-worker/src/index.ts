@@ -234,66 +234,65 @@ export default {
       }
 
       if (body.action === "get_server_status") {
-        const statuses: Array<{ slot: number; status: string; url?: string }> = [];
-        for (let slot = 1; slot <= 15; slot++) {
-          const stored = await env.LIVEKIT_CONFIG_DB.prepare(
-            "SELECT encrypted_config FROM livekit_server_configs WHERE owner_uid = ? AND slot = ?"
-          ).bind(claims.sub, slot).first<{ encrypted_config: string }>();
-          let server: LiveKitServer | null = null;
-          if (stored?.encrypted_config) {
-            try { server = await decryptConfig(env, stored.encrypted_config); }
-            catch {
-              statuses.push({ slot, status: "unknown" });
-              continue;
+        // Probe all 15 slots concurrently. Each probe already has a 2-second
+        // deadline, so a slow endpoint no longer serializes the entire status scan.
+        // Promise.all preserves slot order in the response.
+        const statuses = await Promise.all(
+          Array.from({ length: 15 }, async (_, index): Promise<{ slot: number; status: string; url?: string }> => {
+            const slot = index + 1;
+            const stored = await env.LIVEKIT_CONFIG_DB.prepare(
+              "SELECT encrypted_config FROM livekit_server_configs WHERE owner_uid = ? AND slot = ?"
+            ).bind(claims.sub, slot).first<{ encrypted_config: string }>();
+            let server: LiveKitServer | null = null;
+            if (stored?.encrypted_config) {
+              try { server = await decryptConfig(env, stored.encrypted_config); }
+              catch { return { slot, status: "unknown" }; }
+            } else {
+              server = getEnvironmentServer(env, slot);
             }
-          } else {
-            server = getEnvironmentServer(env, slot);
-          }
-          if (!server) {
-            statuses.push({ slot, status: "not_configured" });
-            continue;
-          }
-          const previous = await env.LIVEKIT_CONFIG_DB.prepare(
-            "SELECT status, probe_failures FROM livekit_server_health WHERE owner_uid = ? AND slot = ?"
-          ).bind(claims.sub, slot).first<{ status: string | null; probe_failures: number }>();
+            if (!server) return { slot, status: "not_configured" };
 
-          // A confirmed quota exhaustion is an admission failure, not a health-probe
-          // failure. Keep it unavailable until an explicit reset or a successful
-          // fresh connection report clears the marker. ListRooms can still succeed
-          // after the WebRTC participant-minute allowance has been exhausted.
-          if (previous?.status === "quota_exhausted") {
-            statuses.push({ slot, status: "quota_exhausted", url: server.url });
-            continue;
-          }
+            const previous = await env.LIVEKIT_CONFIG_DB.prepare(
+              "SELECT status, probe_failures FROM livekit_server_health WHERE owner_uid = ? AND slot = ?"
+            ).bind(claims.sub, slot).first<{ status: string | null; probe_failures: number }>();
 
-          const probeStatus = await probeLiveKitServer(server);
-          const probeFailures = probeStatus === "dead"
-            ? (previous?.probe_failures ?? 0) + 1
-            : 0;
-          await env.LIVEKIT_CONFIG_DB.prepare(
-            "INSERT INTO livekit_server_health (owner_uid, slot, status, probe_failures, last_probe_status, updated_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(owner_uid, slot) DO UPDATE SET status = excluded.status, probe_failures = excluded.probe_failures, last_probe_status = excluded.last_probe_status, updated_at = CURRENT_TIMESTAMP"
-          ).bind(
-            claims.sub,
-            slot,
-            previous?.status === "quota_exhausted"
-              ? "quota_exhausted"
-              : previous?.status === "pending_test"
-                ? "pending_test"
-                : null,
-            probeFailures,
-            probeStatus
-          ).run();
-          const resolvedStatus = probeStatus === "dead"
-            ? (probeFailures >= 2 ? "dead" : "unknown")
-            : probeStatus === "unknown"
-              ? "unknown"
-              : previous?.status === "quota_exhausted"
+            // A confirmed quota exhaustion is an admission failure, not a health-probe
+            // failure. Keep it unavailable until an explicit reset or a successful
+            // fresh connection report clears the marker. ListRooms can still succeed
+            // after the WebRTC participant-minute allowance has been exhausted.
+            if (previous?.status === "quota_exhausted") {
+              return { slot, status: "quota_exhausted", url: server.url };
+            }
+
+            const probeStatus = await probeLiveKitServer(server);
+            const probeFailures = probeStatus === "dead"
+              ? (previous?.probe_failures ?? 0) + 1
+              : 0;
+            await env.LIVEKIT_CONFIG_DB.prepare(
+              "INSERT INTO livekit_server_health (owner_uid, slot, status, probe_failures, last_probe_status, updated_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(owner_uid, slot) DO UPDATE SET status = excluded.status, probe_failures = excluded.probe_failures, last_probe_status = excluded.last_probe_status, updated_at = CURRENT_TIMESTAMP"
+            ).bind(
+              claims.sub,
+              slot,
+              previous?.status === "quota_exhausted"
                 ? "quota_exhausted"
                 : previous?.status === "pending_test"
-                  ? "unknown"
-                  : "active";
-          statuses.push({ slot, status: resolvedStatus, url: server.url });
-        }
+                  ? "pending_test"
+                  : null,
+              probeFailures,
+              probeStatus
+            ).run();
+            const resolvedStatus = probeStatus === "dead"
+              ? (probeFailures >= 2 ? "dead" : "unknown")
+              : probeStatus === "unknown"
+                ? "unknown"
+                : previous?.status === "quota_exhausted"
+                  ? "quota_exhausted"
+                  : previous?.status === "pending_test"
+                    ? "unknown"
+                    : "active";
+            return { slot, status: resolvedStatus, url: server.url };
+          })
+        );
         return json({ statuses });
       }
 
@@ -515,10 +514,14 @@ export default {
       canSubscribe: feature === "media" ? role === "child" : role === "parent"
     });
 
+    const participantToken = await token.toJwt();
     return json({
+      // Worker time is authoritative for cross-device START expiry checks.
+      // It is generated after token creation and returned with every session token.
+      serverTimeMs: Date.now(),
       serverUrl: selectedServer.url,
       serverSlot: selectedServer.slot,
-      participantToken: await token.toJwt(),
+      participantToken,
       room,
       feature
     });
