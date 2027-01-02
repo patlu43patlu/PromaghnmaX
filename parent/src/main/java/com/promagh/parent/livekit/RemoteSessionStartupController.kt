@@ -49,15 +49,26 @@ internal class RemoteSessionStartupController(
                 var lastCameraAttemptError: Throwable? = null
 
                 if (feature == "camera") {
-                    // The 20-second deadline applies only while finding a usable
-                    // server and connecting Promagh to it. Once a slot is found,
-                    // sending START and waiting for nmaX get a separate, full 10-second
-                    // acknowledgement window.
+                    // Fetch the latest health snapshot briefly. Known unusable slots
+                    // are skipped; unknown slots remain eligible for an actual test.
+                    val initialRemaining = deadline - android.os.SystemClock.elapsedRealtime()
+                    val knownUnavailableSlots = if (initialRemaining > 0L) {
+                        withTimeoutOrNull(minOf(SERVER_STATUS_LOOKUP_TIMEOUT_MS, initialRemaining)) {
+                            RemoteTokenClient.getServerStatuses()
+                                .filter { it.status.lowercase() in SKIPPABLE_SERVER_STATUSES }
+                                .map { it.slot }
+                                .toSet()
+                        }.orEmpty()
+                    } else emptySet()
+
+                    // One shared 20-second deadline covers status lookup, token request,
+                    // Parent room connection, START delivery, and Child acknowledgement.
                     while (connected == null) {
                         val remaining = deadline - android.os.SystemClock.elapsedRealtime()
                         if (remaining <= 0L) break
                         val slot = nextSlot
                         nextSlot = if (slot == 15) 1 else slot + 1
+                        if (slot in knownUnavailableSlots) continue
 
                         val candidate = try {
                             withTimeoutOrNull(remaining) {
@@ -95,9 +106,16 @@ internal class RemoteSessionStartupController(
                             val sessionStartedAt = (command["remoteCameraSessionStartedAt"] as? com.google.firebase.Timestamp)
                                 ?.toDate()?.time
                                 ?: throw IllegalStateException("Waktu mulai sesi kamera tidak tersedia.")
-                            sendStartCommand(pairingCode, command)
-
-                            val childStatus = withTimeoutOrNull(CAMERA_CHILD_RESPONSE_TIMEOUT_MS) {
+                            val remainingForChild = deadline - android.os.SystemClock.elapsedRealtime()
+                            if (remainingForChild <= 0L) {
+                                throw kotlinx.coroutines.TimeoutCancellationException(
+                                    "Jendela pencarian Live Camera telah habis."
+                                )
+                            }
+                            val childStatus = withTimeoutOrNull(
+                                minOf(CAMERA_CHILD_RESPONSE_TIMEOUT_MS, remainingForChild)
+                            ) {
+                                sendStartCommand(pairingCode, command)
                                 awaitChildConnectionStatus(pairingCode, sessionId)
                             }
                             if (childStatus == "ready") {
@@ -166,6 +184,15 @@ internal class RemoteSessionStartupController(
     private companion object {
         const val CAMERA_CHILD_RESPONSE_TIMEOUT_MS = 10_000L
         const val CAMERA_SEARCH_WINDOW_MS = 20_000L
+        const val SERVER_STATUS_LOOKUP_TIMEOUT_MS = 2_000L
+        val SKIPPABLE_SERVER_STATUSES = setOf(
+            "quota_exhausted",
+            "invalid_credentials",
+            "dead",
+            "inactive",
+            "not_configured",
+            "unavailable"
+        )
     }
 
 }
