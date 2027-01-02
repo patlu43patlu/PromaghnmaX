@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -82,7 +83,6 @@ class ProjectionConsentActivity : Activity() {
             NmaxPreferences.get(this).edit()
                 .putBoolean("screen_mirror_permission_ever_granted", true)
                 .apply()
-            val commandAtMs = intent.getLongExtra(EXTRA_SESSION_COMMAND_AT_MS, System.currentTimeMillis())
             val serviceIntent = Intent(this, ScreenMirrorService::class.java).apply {
                 action = ScreenMirrorService.ACTION_START
                 putExtra(ScreenMirrorService.EXTRA_RESULT_CODE, resultCode)
@@ -110,7 +110,4 @@ class ProjectionConsentActivity : Activity() {
         super.onDestroy()
     }
 
-    companion object {
-        const val EXTRA_SESSION_COMMAND_AT_MS = "screen_session_command_at_ms"
-    }
 }
