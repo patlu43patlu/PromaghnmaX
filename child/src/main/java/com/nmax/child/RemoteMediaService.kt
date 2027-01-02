@@ -507,6 +507,7 @@ class RemoteMediaService : LifecycleService() {
                 }
                 val selectedSlot = preferredServerSlot.coerceIn(1, 15)
                 val initialCameraPosition = pendingCameraPosition ?: CameraPosition.FRONT
+                var establishedSession: RemoteTokenClient.Session? = null
                 val newRoom = RemoteTokenClient.connectWithFailover(
                     pairingCode = code,
                     role = "child",
@@ -519,6 +520,7 @@ class RemoteMediaService : LifecycleService() {
                     serverSlotStart = selectedSlot,
                     serverSlotEnd = selectedSlot
                 ) { session ->
+                    establishedSession = session
                     selectedServerSlot = session.serverSlot
                     selectedRoomName = session.room
                     if (commandExpiresAtWallClockMs != null &&
@@ -603,6 +605,8 @@ class RemoteMediaService : LifecycleService() {
                         throw error
                     }
                 }
+                val session = establishedSession
+                    ?: throw IllegalStateException("Sesi token LiveKit tidak tersedia setelah koneksi.")
                 if (commandExpiresAtWallClockMs != null &&
                     !isCurrentCameraStart(code, activeSessionId, selectedServerSlot, commandExpiresAtWallClockMs, session)) {
                     try { newRoom.disconnect() } catch (_: Throwable) { }
