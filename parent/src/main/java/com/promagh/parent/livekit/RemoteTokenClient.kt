@@ -102,15 +102,15 @@ internal object RemoteTokenClient {
         }
     }
 
-    suspend fun getServerStatuses(): List<ServerStatus> = withContext(Dispatchers.IO) {
+    suspend fun getServerStatuses(timeoutMs: Long = 2_000L): List<ServerStatus> = withContext(Dispatchers.IO) {
         val user = FirebaseAuth.getInstance().currentUser
             ?: throw IllegalStateException("Pengguna belum masuk ke Promagh.")
         val idToken = user.getIdToken(false).await().token
             ?: throw IllegalStateException("Token Firebase tidak tersedia.")
         val connection = (URL(BuildConfig.REMOTE_TOKEN_ENDPOINT).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 15_000
-            readTimeout = 45_000
+            connectTimeout = (timeoutMs / 2L).coerceIn(1L, 1_000L).toInt()
+            readTimeout = (timeoutMs - timeoutMs / 2L).coerceIn(1L, 1_000L).toInt()
             doOutput = true
             setRequestProperty("Authorization", "Bearer $idToken")
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -141,7 +141,7 @@ internal object RemoteTokenClient {
     }
 
 
-    suspend fun request(pairingCode: String, role: String, feature: String, excludedServerSlots: List<Int> = emptyList(), preferredServerSlot: Int = 0, serverSlotStart: Int = 1, serverSlotEnd: Int = 15): Session =
+    suspend fun request(pairingCode: String, role: String, feature: String, excludedServerSlots: List<Int> = emptyList(), preferredServerSlot: Int = 0, serverSlotStart: Int = 1, serverSlotEnd: Int = 15, requestTimeoutMs: Long = 10_000L): Session =
         withContext(Dispatchers.IO) {
             require(pairingCode.matches(Regex("^[0-9]{8}$"))) { "Kode perangkat tidak valid." }
             require(role == "parent" || role == "child") { "Peran perangkat tidak valid." }
@@ -154,8 +154,8 @@ internal object RemoteTokenClient {
 
             val connection = (URL(BuildConfig.REMOTE_TOKEN_ENDPOINT).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 4_000
-                readTimeout = 6_000
+                connectTimeout = (requestTimeoutMs / 2L).coerceIn(1L, 4_000L).toInt()
+                readTimeout = (requestTimeoutMs - requestTimeoutMs / 2L).coerceIn(1L, 6_000L).toInt()
                 doOutput = true
                 setRequestProperty("Authorization", "Bearer $idToken")
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -280,6 +280,7 @@ internal object RemoteTokenClient {
         preferredServerSlot: Int = 0,
         maxAttempts: Int = Int.MAX_VALUE,
         initialExcludedServerSlots: List<Int> = emptyList(),
+        attemptTimeoutMs: Long = 10_000L,
         serverSlotStart: Int = 1,
         serverSlotEnd: Int = 15,
         connect: suspend (Session) -> T
@@ -304,10 +305,11 @@ internal object RemoteTokenClient {
             val requestStart = if (parentCamera) requestedSlot else serverSlotStart
             val requestEnd = if (parentCamera) requestedSlot else serverSlotEnd
             try {
-                val result = kotlinx.coroutines.withTimeout(if (parentCamera) 10_000L else 40_000L) {
+                val effectiveAttemptTimeoutMs = if (parentCamera) minOf(attemptTimeoutMs, 10_000L) else 40_000L
+                val result = kotlinx.coroutines.withTimeout(effectiveAttemptTimeoutMs) {
                     val requestedSession = request(
                         pairingCode, role, feature, excluded.toList(),
-                        requestedSlot, requestStart, requestEnd
+                        requestedSlot, requestStart, requestEnd, effectiveAttemptTimeoutMs
                     )
                     if (parentCamera && requestedSession.serverSlot != requestedSlot) {
                         throw IllegalStateException(
