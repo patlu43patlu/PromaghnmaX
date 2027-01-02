@@ -214,7 +214,7 @@ internal class RemoteSessionStartupController(
     private companion object {
         const val CAMERA_CHILD_RESPONSE_TIMEOUT_MS = 10_000L
         const val CAMERA_SEARCH_WINDOW_MS = 20_000L
-        const val SERVER_STATUS_LOOKUP_TIMEOUT_MS = 2_000L
+        const val SERVER_STATUS_LOOKUP_TIMEOUT_MS = 5_000L
         val SKIPPABLE_SERVER_STATUSES = setOf(
             "quota_exhausted",
             "invalid_credentials",
