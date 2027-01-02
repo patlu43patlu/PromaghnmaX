@@ -87,6 +87,7 @@ internal class RemoteSessionStartupController(
                             if (candidate != null) {
                                 connected = candidate
                                 selectedServerSlot = slot
+                                onBatchExhausted(nextSlot)
                                 break
                             }
                         } catch (cancelled: CancellationException) {
