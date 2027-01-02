@@ -25,8 +25,6 @@ internal fun renderParentHomePage(
     onRecentAppsRow: (LinearLayout) -> Unit,
     onOpenCamera: () -> Unit,
     onOpenScreen: () -> Unit,
-    onOpenAgoraScreen: () -> Unit,
-    onOpenAgoraCamera: () -> Unit,
     onOpenAudio: () -> Unit,
     onOpenRemoteMedia: () -> Unit
 ) {
