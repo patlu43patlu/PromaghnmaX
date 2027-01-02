@@ -566,8 +566,11 @@ class RemoteMediaService : LifecycleService() {
                         simulcastLayers = listOf(VideoPreset169.H360),
                         degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
                     )
+                    val commandBoundConnectTimeoutMs = commandExpiresAtWallClockMs
+                        ?.let { (it - System.currentTimeMillis()).coerceAtLeast(1L) }
+                        ?.let { minOf(25_000L, it) } ?: 25_000L
                     try {
-                        kotlinx.coroutines.withTimeout(25_000L) {
+                        kotlinx.coroutines.withTimeout(commandBoundConnectTimeoutMs) {
                             if (commandExpiresAtWallClockMs != null &&
                                 !isCurrentCameraStart(code, activeSessionId, selectedServerSlot, commandExpiresAtWallClockMs)) {
                                 throw IllegalStateException("Perintah START sudah tidak berlaku sebelum koneksi LiveKit.")
