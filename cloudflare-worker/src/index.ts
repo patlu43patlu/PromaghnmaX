@@ -335,7 +335,7 @@ export default {
       return json({ error: "role_not_allowed" }, 403);
     }
 
-    const documentUrl = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/pairingCodes/${code}`;
+    const documentUrl = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/pairingCodes/${code}?mask.fieldPaths=parentUid&mask.fieldPaths=childUid&mask.fieldPaths=status&mask.fieldPaths=isLocked`;
     const documentResponse = await fetch(documentUrl, {
       headers: { authorization: `Bearer ${match[1]}` }
     });
