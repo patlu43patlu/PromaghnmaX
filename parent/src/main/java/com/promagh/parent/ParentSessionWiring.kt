@@ -338,7 +338,7 @@ internal fun MainActivity.createRemoteSessionStartupController(): RemoteSessionS
                 )
             }
         },
-        awaitChildConnectionStatus = { code, sessionId ->
+        awaitChildConnectionStatus = { code, sessionId, expectedServerSlot ->
             kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
                 var registration: ListenerRegistration? = null
                 registration = db.collection("pairingCodes").document(code)
@@ -349,7 +349,8 @@ internal fun MainActivity.createRemoteSessionStartupController(): RemoteSessionS
                                 registration?.remove()
                             }
                         } else if (snapshot != null &&
-                            snapshot.getString("remoteCameraConnectionSessionId") == sessionId) {
+                            snapshot.getString("remoteCameraConnectionSessionId") == sessionId &&
+                            snapshot.getLong("remoteCameraConnectionServerSlot")?.toInt() == expectedServerSlot) {
                             val status = snapshot.getString("remoteCameraConnectionStatus")
                             if (status == "ready" || status == "failed") {
                                 if (continuation.isActive) {
