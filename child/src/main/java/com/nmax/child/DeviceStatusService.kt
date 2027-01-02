@@ -216,21 +216,14 @@ class DeviceStatusService : Service() {
                     lastRemoteScreenCommandAt = commandAt
                     val ageMs = System.currentTimeMillis() - timestamp.toDate().time
                     if (command == "screen_on" && ageMs in 0..REMOTE_SCREEN_REQUEST_MAX_AGE_MS) {
-                        // Same-update audio_on marks Agora; a later LiveKit audio toggle has a different timestamp.
-                        val audioAt = snapshot.getTimestamp("remoteScreenAudioCommandAt")
-                        val isAgora = snapshot.getString("remoteScreenAudioCommand") == "audio_on" &&
-                            audioAt != null && audioAt == timestamp
-                        showRemoteScreenRequestNotification(timestamp.toDate().time, isAgora)
+                        showRemoteScreenRequestNotification(timestamp.toDate().time)
                     }
                     return@addSnapshotListener
                 }
                 if (commandAt <= lastRemoteScreenCommandAt) return@addSnapshotListener
                 lastRemoteScreenCommandAt = commandAt
                 if (command == "screen_on") {
-                    val audioAt = snapshot.getTimestamp("remoteScreenAudioCommandAt")
-                    val isAgora = snapshot.getString("remoteScreenAudioCommand") == "audio_on" &&
-                        audioAt != null && audioAt == timestamp
-                    showRemoteScreenRequestNotification(timestamp.toDate().time, isAgora)
+                    showRemoteScreenRequestNotification(timestamp.toDate().time)
                 }
             }
     }
@@ -259,14 +252,11 @@ class DeviceStatusService : Service() {
                     val ageMs = System.currentTimeMillis() - timestamp.toDate().time
                     val sessionId = snapshot.getString("remoteCameraSessionId").orEmpty()
                     if (command == "start" && ageMs in 0..REMOTE_CAMERA_REQUEST_MAX_AGE_MS) {
-                        when {
-                            RemoteCameraSessionId.isLiveKit(sessionId) ->
-                                showRemoteCameraActivation(
-                                    snapshot.getLong("remoteCameraServerSlot")?.toInt() ?: 0,
-                                    sessionId
-                                )
-                            RemoteCameraSessionId.isAgora(sessionId) ->
-                                showAgoraLiveCameraActivation(sessionId)
+                        if (RemoteCameraSessionId.isLiveKit(sessionId)) {
+                            showRemoteCameraActivation(
+                                snapshot.getLong("remoteCameraServerSlot")?.toInt() ?: 0,
+                                sessionId
+                            )
                         }
                     }
                     return@addSnapshotListener
@@ -275,14 +265,11 @@ class DeviceStatusService : Service() {
                 lastRemoteCameraCommandAt = commandAt
                 val sessionId = snapshot.getString("remoteCameraSessionId").orEmpty()
                 if (command == "start") {
-                    when {
-                        RemoteCameraSessionId.isLiveKit(sessionId) ->
-                            showRemoteCameraActivation(
-                                snapshot.getLong("remoteCameraServerSlot")?.toInt() ?: 0,
-                                sessionId
-                            )
-                        RemoteCameraSessionId.isAgora(sessionId) ->
-                            showAgoraLiveCameraActivation(sessionId)
+                    if (RemoteCameraSessionId.isLiveKit(sessionId)) {
+                        showRemoteCameraActivation(
+                            snapshot.getLong("remoteCameraServerSlot")?.toInt() ?: 0,
+                            sessionId
+                        )
                     }
                 }
             }
@@ -1286,54 +1273,6 @@ class DeviceStatusService : Service() {
             !prefs.getBoolean("remote_standby_disabled_by_user", false)
     }
 
-    private fun showAgoraLiveCameraActivation(sessionId: String) {
-        if (!isRemoteStandbyEnabled()) return
-        if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            updateNotification("Parent meminta Agora Live Camera, tetapi izin kamera Android belum diberikan.")
-            return
-        }
-        val activationIntent = Intent(this, AgoraLiveCameraActivationActivity::class.java).apply {
-            putExtra(AgoraLiveCameraActivationActivity.EXTRA_SESSION_ID, sessionId)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
-        }
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !android.provider.Settings.canDrawOverlays(this)) {
-                showAgoraLiveCameraActivationNotification(sessionId)
-            } else {
-                startActivity(activationIntent)
-            }
-        } catch (_: Exception) {
-            showAgoraLiveCameraActivationNotification(sessionId)
-        }
-    }
-
-    private fun showAgoraLiveCameraActivationNotification(sessionId: String) {
-        val activationIntent = Intent(this, AgoraLiveCameraActivationActivity::class.java).apply {
-            putExtra(AgoraLiveCameraActivationActivity.EXTRA_SESSION_ID, sessionId)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
-        }
-        val activationPending = PendingIntent.getActivity(
-            this,
-            AGORA_CAMERA_ACTIVATION_REQUEST_CODE,
-            activationIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or
-                (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
-        )
-        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
-            else Notification.Builder(this)
-        val notification = builder
-            .setSmallIcon(android.R.drawable.ic_menu_camera)
-            .setContentTitle("Permintaan Agora Live Camera")
-            .setContentText("Ketuk untuk mengaktifkan kamera nmaX melalui Agora.")
-            .setContentIntent(activationPending)
-            .addAction(android.R.drawable.ic_menu_camera, "Aktifkan kamera Agora", activationPending)
-            .setAutoCancel(true)
-            .setCategory(Notification.CATEGORY_SERVICE)
-            .build()
-        getSystemService(NotificationManager::class.java)
-            .notify(AGORA_CAMERA_ACTIVATION_NOTIFICATION_ID, notification)
-    }
-
     private fun showRemoteCameraActivation(serverSlot: Int, sessionId: String) {
         if (!isRemoteStandbyEnabled()) return
         if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -1384,18 +1323,11 @@ class DeviceStatusService : Service() {
         getSystemService(NotificationManager::class.java).notify(CAMERA_ACTIVATION_NOTIFICATION_ID, notification)
     }
 
-    private fun showRemoteScreenRequestNotification(commandAtMs: Long, useAgora: Boolean) {
-        // Reuse is supported only by the existing LiveKit path. Agora is separate
-        // and always obtains a fresh MediaProjection grant.
-        if (!useAgora && ScreenMirrorService.tryReuseActiveSessionForParentRequest()) return
+    private fun showRemoteScreenRequestNotification(commandAtMs: Long) {
+        if (ScreenMirrorService.tryReuseActiveSessionForParentRequest()) return
 
         val consentIntent = Intent(this, ProjectionConsentActivity::class.java).apply {
             putExtra(ProjectionConsentActivity.EXTRA_SESSION_COMMAND_AT_MS, commandAtMs)
-            putExtra(
-                ProjectionConsentActivity.EXTRA_PROVIDER,
-                if (useAgora) ProjectionConsentActivity.PROVIDER_AGORA
-                else ProjectionConsentActivity.PROVIDER_LIVEKIT
-            )
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
@@ -1960,8 +1892,6 @@ class DeviceStatusService : Service() {
         private const val REMOTE_SCREEN_REQUEST_MAX_AGE_MS = 90_000L
         private const val REMOTE_CAMERA_REQUEST_MAX_AGE_MS = 120_000L
         private const val CAMERA_ACTIVATION_REQUEST_CODE = 7426
-        private const val AGORA_CAMERA_ACTIVATION_REQUEST_CODE = 7429
-        private const val AGORA_CAMERA_ACTIVATION_NOTIFICATION_ID = 7531
         private const val CAMERA_ACTIVATION_NOTIFICATION_ID = 7423
         private const val REMOTE_MEDIA_CHANNEL_ID = "nmax_remote_media_transfer"
         private const val REMOTE_MEDIA_NOTIFICATION_ID = 7428
