@@ -22,7 +22,7 @@ internal class RemoteSessionStartupController(
     private val onConnectionStarted: () -> Unit,
     private val onCameraSessionStarted: (String, Long) -> Unit,
     private val sendStartCommand: suspend (String, MutableMap<String, Any>) -> Unit,
-    private val awaitChildConnectionStatus: suspend (String, String) -> String?,
+    private val awaitChildConnectionStatus: suspend (String, String, Int) -> String?,
     private val connectRoom: suspend (
         String,
         RemoteTokenClient.Session,
@@ -122,11 +122,14 @@ internal class RemoteSessionStartupController(
                                 disconnectRoom(candidate)
                                 break
                             }
-                            val childStatus = withTimeoutOrNull(
-                                minOf(CAMERA_CHILD_RESPONSE_TIMEOUT_MS, remainingForChild)
-                            ) {
+                            val acknowledgementWindowMs = minOf(CAMERA_CHILD_RESPONSE_TIMEOUT_MS, remainingForChild)
+                            command["remoteCameraCommandExpiresAt"] =
+                                com.google.firebase.Timestamp(
+                                    java.util.Date(System.currentTimeMillis() + acknowledgementWindowMs)
+                                )
+                            val childStatus = withTimeoutOrNull(acknowledgementWindowMs) {
                                 sendStartCommand(pairingCode, command)
-                                awaitChildConnectionStatus(pairingCode, sessionId)
+                                awaitChildConnectionStatus(pairingCode, sessionId, slot)
                             }
                             if (childStatus == "ready") {
                                 connected = candidate
