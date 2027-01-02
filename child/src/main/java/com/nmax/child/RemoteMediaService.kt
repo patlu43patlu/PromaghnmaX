@@ -1345,7 +1345,11 @@ class RemoteMediaService : LifecycleService() {
                 val previous = lastDefaultNetwork
                 lastDefaultNetwork = network
                 if (previous != null && previous != network && room != null) {
-                    scheduleCameraNetworkRecovery("Jaringan default berganti; memberi LiveKit waktu untuk menyambung kembali.")
+                    CameraDiagnostics.record(
+                        this@RemoteMediaService,
+                        "NETWORK_HANDOVER_OBSERVED",
+                        "jaringan default berubah; mempertahankan room dan menunggu status reconnect LiveKit"
+                    )
                 }
             }
 
