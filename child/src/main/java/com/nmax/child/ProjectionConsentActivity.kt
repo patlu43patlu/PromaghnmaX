@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -17,7 +16,6 @@ import android.os.Looper
 class ProjectionConsentActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val requestCode = 5106
-    private val audioPermissionRequestCode = 5107
     private var finished = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -25,25 +23,10 @@ class ProjectionConsentActivity : Activity() {
         beginConsentFlow()
     }
 
-    private val provider: String
-        get() = intent.getStringExtra(EXTRA_PROVIDER) ?: PROVIDER_LIVEKIT
-
-    private fun beginConsentFlow() {
-        // Internal playback capture requires Android 10+ and the RECORD_AUDIO
-        // runtime permission. If declined, continue with screen video only.
-        if (provider == PROVIDER_AGORA && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), audioPermissionRequestCode)
-            return
-        }
-        continueConsentFlow()
-    }
+    private fun beginConsentFlow() = continueConsentFlow()
 
     private fun continueConsentFlow() {
-        // Preserve LiveKit's existing projection reuse. Agora is a separate
-        // transport and always obtains a fresh MediaProjection consent.
-        if (provider == PROVIDER_LIVEKIT &&
-            ScreenMirrorService.tryReuseActiveSessionForParentRequest()) {
+        if (ScreenMirrorService.tryReuseActiveSessionForParentRequest()) {
             finishQuietly()
             return
         }
@@ -59,15 +42,13 @@ class ProjectionConsentActivity : Activity() {
     private fun stopOldScreenMirrorServices() {
         // stopService does not instantiate a service that is not running.
         stopService(Intent(this, ScreenMirrorService::class.java))
-        stopService(Intent(this, AgoraScreenMirrorService::class.java))
     }
 
     @Suppress("DEPRECATION")
     private fun isAnyScreenMirrorServiceRunning(): Boolean {
         val manager = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val running = manager.getRunningServices(Int.MAX_VALUE).map { it.service.className }.toSet()
-        return ScreenMirrorService::class.java.name in running ||
-            AgoraScreenMirrorService::class.java.name in running
+        return ScreenMirrorService::class.java.name in running
     }
 
     private fun waitForOldServiceToStop(attempt: Int) {
@@ -93,15 +74,6 @@ class ProjectionConsentActivity : Activity() {
         }
     }
 
-    @Deprecated("Deprecated Android permission result API retained for compatibility.")
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == audioPermissionRequestCode) {
-            // Video sharing remains available even when the user declines audio.
-            continueConsentFlow()
-        }
-    }
-
     @Deprecated("Deprecated Android Activity result API retained for compatibility.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -111,19 +83,10 @@ class ProjectionConsentActivity : Activity() {
                 .putBoolean("screen_mirror_permission_ever_granted", true)
                 .apply()
             val commandAtMs = intent.getLongExtra(EXTRA_SESSION_COMMAND_AT_MS, System.currentTimeMillis())
-            val serviceIntent = if (provider == PROVIDER_AGORA) {
-                Intent(this, AgoraScreenMirrorService::class.java).apply {
-                    action = AgoraScreenMirrorService.ACTION_START
-                    putExtra(AgoraScreenMirrorService.EXTRA_RESULT_CODE, resultCode)
-                    putExtra(AgoraScreenMirrorService.EXTRA_RESULT_DATA, data)
-                    putExtra(AgoraScreenMirrorService.EXTRA_SESSION_COMMAND_AT_MS, commandAtMs)
-                }
-            } else {
-                Intent(this, ScreenMirrorService::class.java).apply {
-                    action = ScreenMirrorService.ACTION_START
-                    putExtra(ScreenMirrorService.EXTRA_RESULT_CODE, resultCode)
-                    putExtra(ScreenMirrorService.EXTRA_RESULT_DATA, data)
-                }
+            val serviceIntent = Intent(this, ScreenMirrorService::class.java).apply {
+                action = ScreenMirrorService.ACTION_START
+                putExtra(ScreenMirrorService.EXTRA_RESULT_CODE, resultCode)
+                putExtra(ScreenMirrorService.EXTRA_RESULT_DATA, data)
             }
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
@@ -148,9 +111,6 @@ class ProjectionConsentActivity : Activity() {
     }
 
     companion object {
-        const val EXTRA_SESSION_COMMAND_AT_MS = "agora_screen_session_command_at_ms"
-        const val EXTRA_PROVIDER = "screen_mirror_provider"
-        const val PROVIDER_LIVEKIT = "livekit"
-        const val PROVIDER_AGORA = "agora"
+        const val EXTRA_SESSION_COMMAND_AT_MS = "screen_session_command_at_ms"
     }
 }
