@@ -28,7 +28,7 @@ jobs:
 
       - name: Set release version code
         run: |
-          echo "VERSION_CODE=$((626 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=706" >> "$GITHUB_ENV"
 
       - name: Set up Java
         uses: actions/setup-java@v4
