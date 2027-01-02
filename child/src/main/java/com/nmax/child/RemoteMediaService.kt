@@ -1294,7 +1294,7 @@ class RemoteMediaService : LifecycleService() {
         val remainingMs = (CAMERA_SESSION_LIMIT_MS - (nowElapsed - startedAtElapsed)).coerceAtLeast(0L)
         cameraSessionLimitJob = scope.launch {
             if (remainingMs > 0L) delay(remainingMs)
-            if (activeCameraSessionId != sessionId || room == null || !remoteCameraReady) return@launch
+            if (activeCameraSessionId != sessionId) return@launch
             cameraSessionLimitJob = null
             CameraDiagnostics.record(
                 this@RemoteMediaService,
