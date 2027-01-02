@@ -414,6 +414,7 @@ internal fun MainActivity.createRemoteRoomConnectionController(): RemoteRoomConn
 
 internal fun MainActivity.createRemoteRoomEventHandler(): RemoteRoomEventHandler =
     RemoteRoomEventHandler(
+        scope = remoteScope,
         isSessionActive = { feature ->
             remotePageOpen && remoteActiveFeature == feature
         },
