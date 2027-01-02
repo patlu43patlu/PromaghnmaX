@@ -223,7 +223,7 @@ class DeviceStatusService : Service() {
                 if (commandAt <= lastRemoteScreenCommandAt) return@addSnapshotListener
                 lastRemoteScreenCommandAt = commandAt
                 if (command == "screen_on") {
-                    showRemoteScreenRequestNotification(timestamp.toDate().time)
+                    showRemoteScreenRequestNotification()
                 }
             }
     }
