@@ -12,7 +12,7 @@ import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
 
-/** Native Android VectorDrawable controls. Agora session logic stays in the Activity. */
+/** Native Android VectorDrawable controls for the LiveKit camera viewer. */
 class LiveCameraControls(
     private val activity: Activity,
     private val onClose: () -> Unit,
