@@ -66,18 +66,6 @@ internal fun renderParentHomePage(
         Color.rgb(234, 243, 255), Color.rgb(57, 118, 193), onOpenRemoteMedia)
     body.addView(shortcuts)
 
-    val secondRow = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        setPadding(0, dp(1), 0, dp(2))
-    }
-    addHomeShortcut(secondRow, "Cermin Agora", "Pantau layar via Agora", "screen",
-        Color.rgb(234, 248, 239), Color.rgb(57, 132, 90), onOpenAgoraScreen)
-    addHomeShortcut(secondRow, "Agora Live", "Pantau kamera via Agora", "camera",
-        Color.rgb(234, 243, 255), Color.rgb(57, 118, 193), onOpenAgoraCamera)
-    addHomeShortcut(secondRow, "Audio", "Dengarkan sekitar", "audio",
-        Color.rgb(252, 235, 236), Color.rgb(195, 76, 85), onOpenAudio)
-    body.addView(secondRow)
-
     card(body) {
         addView(label("Waktu Layar & Aplikasi        Paket  ›", 15f, ink, true))
         val block = Switch(context).apply {
