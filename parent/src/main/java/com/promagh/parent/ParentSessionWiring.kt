@@ -319,7 +319,10 @@ internal fun MainActivity.createRemoteSessionStartupController(): RemoteSessionS
     RemoteSessionStartupController(
         scope = remoteScope,
         preferredServerSlot = { if (remoteActiveFeature == "camera") remoteCameraNextServerSlot else 0 },
-        onConnectionStarted = { remoteCameraSessionDiagnostics.connectionStarted() },
+        onConnectionStarted = {
+            remoteCameraPageController.setStartPending(true)
+            remoteCameraSessionDiagnostics.connectionStarted()
+        },
         sendStartCommand = { code, command ->
             try {
                 db.collection("pairingCodes").document(code).update(command).await()
@@ -328,6 +331,30 @@ internal fun MainActivity.createRemoteSessionStartupController(): RemoteSessionS
                     "Perintah ke Child gagal: ${error.localizedMessage ?: "periksa koneksi dan izin Firestore."}",
                     error
                 )
+            }
+        },
+        awaitChildConnectionStatus = { code, sessionId ->
+            kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+                var registration: ListenerRegistration? = null
+                registration = db.collection("pairingCodes").document(code)
+                    .addSnapshotListener { snapshot, error ->
+                        if (error != null) {
+                            if (continuation.isActive) {
+                                continuation.resume("failed")
+                                registration?.remove()
+                            }
+                        } else if (snapshot != null &&
+                            snapshot.getString("remoteCameraConnectionSessionId") == sessionId) {
+                            val status = snapshot.getString("remoteCameraConnectionStatus")
+                            if (status == "ready" || status == "failed") {
+                                if (continuation.isActive) {
+                                    continuation.resume(status)
+                                    registration?.remove()
+                                }
+                            }
+                        }
+                    }
+                continuation.invokeOnCancellation { registration?.remove() }
             }
         },
         connectRoom = { code, session, feature, targetRenderer, serverSlot ->
@@ -351,9 +378,11 @@ internal fun MainActivity.createRemoteSessionStartupController(): RemoteSessionS
             attachRemoteVideoTrack(track, targetRenderer)
         },
         onWaiting = { feature, serverSlot ->
+            if (feature == "camera") remoteCameraPageController.setStartPending(false)
             remoteSessionStatusPresenter.showConnectedWaiting(feature, serverSlot)
         },
         onFailure = { feature, error ->
+            if (feature == "camera") remoteCameraPageController.setStartPending(false)
             remoteSessionStatusPresenter.showConnectionFailure(feature, selectedChildName, error)
         },
         onBatchExhausted = { nextSlot -> remoteCameraNextServerSlot = nextSlot.coerceIn(1, 15) }
@@ -386,6 +415,7 @@ internal fun MainActivity.createRemoteRoomEventHandler(): RemoteRoomEventHandler
         isSessionActive = { feature ->
             remotePageOpen && remoteActiveFeature == feature
         },
+        isCameraStartPending = { remoteCameraPageController.startPending },
         getVideoTrack = { remoteVideoTrack },
         getFrameSink = { remoteFrameSink },
         setFrameSink = { remoteFrameSink = it },
