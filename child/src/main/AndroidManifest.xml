@@ -62,6 +62,18 @@
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <service
+            android:name=".RemoteTouchAccessibilityService"
+            android:label="@string/remote_touch_accessibility_description"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/remote_touch_accessibility" />
+        </service>
+        <service
             android:name=".ChildNotificationListenerService"
             android:label="Pembaca Notifikasi nmaX"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
