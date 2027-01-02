@@ -21,6 +21,7 @@ internal class RemoteSessionStartupController(
     private val preferredServerSlot: () -> Int,
     private val onConnectionStarted: () -> Unit,
     private val sendStartCommand: suspend (String, MutableMap<String, Any>) -> Unit,
+    private val awaitChildConnectionStatus: suspend (String, String) -> String?,
     private val connectRoom: suspend (
         String,
         RemoteTokenClient.Session,
@@ -46,18 +47,19 @@ internal class RemoteSessionStartupController(
                 var connected: Room? = null
 
                 if (feature == "camera") {
-                    // Search continuously in numeric order, wrapping 15 -> 1.
-                    // The 20-second deadline covers token request, Parent join,
-                    // START command, and waiting for the Child to join.
+                    // The 20-second deadline applies only while finding a usable
+                    // server and connecting Promagh to it. Once a slot is found,
+                    // sending START and waiting for nmaX get a separate, full 10-second
+                    // acknowledgement window.
                     while (connected == null) {
                         val remaining = deadline - android.os.SystemClock.elapsedRealtime()
                         if (remaining <= 0L) break
                         val slot = nextSlot
                         nextSlot = if (slot == 15) 1 else slot + 1
 
-                        try {
-                            val candidate = withTimeoutOrNull(remaining) {
-                                val room = RemoteTokenClient.connectWithFailover(
+                        val candidate = try {
+                            withTimeoutOrNull(remaining) {
+                                RemoteTokenClient.connectWithFailover(
                                     pairingCode = pairingCode,
                                     role = "parent",
                                     feature = feature,
@@ -68,37 +70,44 @@ internal class RemoteSessionStartupController(
                                 ) { session ->
                                     connectRoom(pairingCode, session, feature, renderer, slot)
                                 }
-                                val command = RemoteSessionStartCommand.create(feature)
-                                command["remoteCameraServerSlot"] = slot
-                                sendStartCommand(pairingCode, command)
-                                val childJoined = withTimeoutOrNull(
-                                    minOf(CAMERA_CHILD_RESPONSE_TIMEOUT_MS,
-                                        (deadline - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(1L))
-                                ) {
-                                    awaitChildParticipant(room)
-                                    true
-                                } == true
-                                if (childJoined) room else {
-                                    disconnectRoom(room)
-                                    null
-                                }
-                            }
-                            if (candidate != null) {
-                                connected = candidate
-                                selectedServerSlot = slot
-                                onBatchExhausted(nextSlot)
-                                break
                             }
                         } catch (cancelled: CancellationException) {
                             if (!kotlinx.coroutines.currentCoroutineContext().isActive) throw cancelled
-                            // A slot-specific timeout/failure is local to this attempt.
-                        } catch (error: IllegalArgumentException) {
-                            throw error
+                            null
                         } catch (_: Exception) {
-                            // Continue with the next slot; never let one bad endpoint
-                            // consume the entire search window.
+                            null
                         }
-                        if (connected == null) delay(150L)
+
+                        if (candidate == null) {
+                            delay(150L)
+                            continue
+                        }
+
+                        selectedServerSlot = slot
+                        onBatchExhausted(nextSlot)
+                        try {
+                            val command = RemoteSessionStartCommand.create(feature)
+                            command["remoteCameraServerSlot"] = slot
+                            val sessionId = command["remoteCameraSessionId"] as? String
+                                ?: throw IllegalStateException("Identitas sesi kamera tidak tersedia.")
+                            sendStartCommand(pairingCode, command)
+
+                            val childStatus = withTimeoutOrNull(CAMERA_CHILD_RESPONSE_TIMEOUT_MS) {
+                                awaitChildConnectionStatus(pairingCode, sessionId)
+                            }
+                            when (childStatus) {
+                                "ready" -> connected = candidate
+                                "failed" -> throw IllegalStateException(
+                                    "nmaX gagal bergabung ke Server $slot. Tekan Coba Lagi untuk melanjutkan ke Server $nextSlot."
+                                )
+                                else -> throw IllegalStateException(
+                                    "nmaX tidak memberikan konfirmasi dalam 10 detik. Tekan Coba Lagi untuk melanjutkan ke Server $nextSlot."
+                                )
+                            }
+                        } catch (error: Throwable) {
+                            disconnectRoom(candidate)
+                            throw error
+                        }
                     }
                     if (connected == null) {
                         onBatchExhausted(nextSlot)
@@ -137,20 +146,9 @@ internal class RemoteSessionStartupController(
             }
         }
 
-    private suspend fun awaitChildParticipant(room: Room) {
-        while (true) {
-            val childJoined = room.remoteParticipants.values.any { participant ->
-                participant.identity?.value?.startsWith("child-") == true
-            }
-            if (childJoined) return
-            delay(CHILD_PARTICIPANT_POLL_MS)
-        }
-    }
-
     private companion object {
         const val CAMERA_CHILD_RESPONSE_TIMEOUT_MS = 10_000L
         const val CAMERA_SEARCH_WINDOW_MS = 20_000L
-        const val CHILD_PARTICIPANT_POLL_MS = 250L
     }
 
 }
