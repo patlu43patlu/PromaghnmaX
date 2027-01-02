@@ -325,6 +325,7 @@ internal fun MainActivity.createRemoteSessionStartupController(): RemoteSessionS
             remoteCameraSessionDiagnostics.connectionStarted()
         },
         onCameraSessionStarted = { sessionId, startedAt ->
+            remoteCameraActiveSessionId = sessionId
             startRemoteCameraSessionLimit(sessionId, startedAt)
         },
         sendStartCommand = { code, command ->
@@ -391,6 +392,7 @@ internal fun MainActivity.createRemoteSessionStartupController(): RemoteSessionS
                 remoteCameraSessionLimitJob?.cancel()
                 remoteCameraSessionLimitJob = null
                 remoteCameraSessionLimitSessionId = null
+                remoteCameraActiveSessionId = null
                 remoteCameraPageController.setStartPending(false)
             }
             remoteSessionStatusPresenter.showConnectionFailure(feature, selectedChildName, error)
@@ -452,6 +454,19 @@ internal fun MainActivity.createRemoteRoomEventHandler(): RemoteRoomEventHandler
                 "remoteScreenAudioCommandAt" to FieldValue.serverTimestamp()
             ))
         },
+        sendCameraStop = { code ->
+            val sessionId = remoteCameraActiveSessionId
+            if (!sessionId.isNullOrBlank()) {
+                db.collection("pairingCodes").document(code).update(mapOf(
+                    "remoteCameraCommand" to "stop",
+                    "remoteCameraCommandAt" to FieldValue.serverTimestamp(),
+                    "remoteCameraSessionId" to sessionId
+                )).addOnFailureListener {
+                    CameraDiagnostics.record(this, "CAMERA_STOP_COMMAND_FAILED", it.localizedMessage ?: "gagal mengirim perintah stop")
+                }
+            }
+        },
+        releaseCameraRoom = { candidate -> remoteRoomConnectionController.discard(candidate) },
         showCameraSearch = { message ->
             remoteCameraPageController.showSearchPage(message, failed = true)
         },
@@ -612,6 +627,7 @@ internal fun MainActivity.createRemoteSessionCleanupController(): RemoteSessionC
             remoteCameraSessionLimitJob?.cancel()
             remoteCameraSessionLimitJob = null
             remoteCameraSessionLimitSessionId = null
+            remoteCameraActiveSessionId = null
             remoteRoom?.disconnect()
             remoteRoom?.release()
             remoteRoom = null
