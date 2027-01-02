@@ -23,6 +23,7 @@ import android.os.SystemClock
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Source
 import io.livekit.android.AudioOptions
 import io.livekit.android.LiveKit
 import io.livekit.android.LiveKitOverrides
@@ -517,7 +518,9 @@ class RemoteMediaService : LifecycleService() {
                     feature = FEATURE_CAMERA,
                     preferredServerSlot = selectedSlot,
                     maxAttempts = 1,
-                    attemptTimeoutMs = 20_000L,
+                    attemptTimeoutMs = commandExpiresAtWallClockMs
+                        ?.let { (it - System.currentTimeMillis()).coerceAtLeast(1L) }
+                        ?.let { minOf(20_000L, it) } ?: 20_000L,
                     serverSlotStart = selectedSlot,
                     serverSlotEnd = selectedSlot
                 ) { session ->
@@ -710,7 +713,7 @@ class RemoteMediaService : LifecycleService() {
         val snapshot = FirebaseFirestore.getInstance()
             .collection("pairingCodes")
             .document(code)
-            .get()
+            .get(Source.SERVER)
             .await()
         val currentExpiry = snapshot.getTimestamp("remoteCameraCommandExpiresAt")?.toDate()?.time ?: 0L
         return snapshot.exists() &&
