@@ -1,0 +1,96 @@
+name: Apply Patch
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: "Branch tujuan penerapan patch"
+        required: true
+        type: string
+        default: "feature/livekit-only"
+      patch_path:
+        description: "Path file .patch di branch pemicu, contoh: patches/perbaikan.patch"
+        required: true
+        type: string
+      mode:
+        description: "Dry run hanya memeriksa; Apply menerapkan dan membuat commit"
+        required: true
+        type: choice
+        options:
+          - dry-run
+          - apply
+        default: dry-run
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apply-patch-${{ inputs.target_branch }}
+  cancel-in-progress: false
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate inputs
+        env:
+          TARGET_BRANCH: ${{ inputs.target_branch }}
+          PATCH_PATH: ${{ inputs.patch_path }}
+        run: |
+          set -euo pipefail
+          [[ "$TARGET_BRANCH" =~ ^[A-Za-z0-9._/-]+$ ]]
+          [[ "$PATCH_PATH" =~ ^patches/[A-Za-z0-9._/-]+\.patch$ ]]
+          [[ "$PATCH_PATH" != *".."* ]]
+
+      - name: Checkout patch source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: patch-source
+          persist-credentials: false
+
+      - name: Check patch file exists
+        env:
+          PATCH_PATH: ${{ inputs.patch_path }}
+        run: |
+          set -euo pipefail
+          test -s "patch-source/$PATCH_PATH"
+
+      - name: Checkout target branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target_branch }}
+          path: target
+          fetch-depth: 0
+
+      - name: Check patch applicability
+        working-directory: target
+        env:
+          PATCH_FILE: ${{ github.workspace }}/patch-source/${{ inputs.patch_path }}
+        run: |
+          set -euo pipefail
+          git apply --check "$PATCH_FILE"
+          echo "Patch dapat diterapkan tanpa konflik."
+
+      - name: Apply patch
+        if: inputs.mode == 'apply'
+        working-directory: target
+        env:
+          PATCH_FILE: ${{ github.workspace }}/patch-source/${{ inputs.patch_path }}
+          TARGET_BRANCH: ${{ inputs.target_branch }}
+        run: |
+          set -euo pipefail
+          git apply "$PATCH_FILE"
+          if git diff --quiet; then
+            echo "Patch tidak menghasilkan perubahan; tidak ada commit."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Apply patch: $(basename "$PATCH_FILE")"
+          git push origin "HEAD:$TARGET_BRANCH"
+
+      - name: Report dry run
+        if: inputs.mode == 'dry-run'
+        run: echo "Dry run berhasil. Tidak ada file branch tujuan yang diubah."
