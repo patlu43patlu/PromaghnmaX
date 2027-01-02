@@ -26,7 +26,10 @@ import io.livekit.android.LiveKitOverrides
 import io.livekit.android.audio.NoAudioHandler
 import livekit.org.webrtc.audio.JavaAudioDeviceModule
 import io.livekit.android.audio.ScreenAudioCapturer
+import io.livekit.android.events.RoomEvent
+import io.livekit.android.events.collect
 import io.livekit.android.room.Room
+import org.json.JSONObject
 import io.livekit.android.room.track.LocalScreencastVideoTrack
 import io.livekit.android.room.track.LocalAudioTrack
 import io.livekit.android.room.track.Track
@@ -56,6 +59,8 @@ class ScreenMirrorService : Service() {
     private var screenStateReceiver: BroadcastReceiver? = null
     private var screenAudioCapturer: ScreenAudioCapturer? = null
     private var roomEventJob: kotlinx.coroutines.Job? = null
+    private var dataChannelJob: kotlinx.coroutines.Job? = null
+    private var lastReportedScreenState: String? = null
     private val publicationMutex = Mutex()
     @Volatile private var screenRequested = false
     @Volatile private var projectionCaptureReady = false
@@ -110,6 +115,7 @@ class ScreenMirrorService : Service() {
                 }
                 room = newRoom
                 observeRoomConnection(newRoom)
+                observeScreenControlData(newRoom)
                 val track = newRoom.localParticipant.createScreencastTrack(
                     name = "nmaX Screen",
                     mediaProjectionPermissionResultData = resultData,
@@ -226,10 +232,14 @@ class ScreenMirrorService : Service() {
             power?.isInteractive == false -> "screen_off"
             else -> "unlocked"
         }
+        if (state == lastReportedScreenState) return
+        lastReportedScreenState = state
         FirebaseFirestore.getInstance().collection("pairingCodes").document(code).update(mapOf(
             "screenDeviceState" to state,
             "screenDeviceStateAt" to FieldValue.serverTimestamp()
-        ))
+        )).addOnFailureListener {
+            if (lastReportedScreenState == state) lastReportedScreenState = null
+        }
     }
 
     private fun listenForParentCommands(code: String) {
@@ -239,11 +249,10 @@ class ScreenMirrorService : Service() {
         var lastResolutionCommandAt = 0L
         var lastAudioCommandAt = 0L
         var lastVolumeCommandAt = 0L
-        commandListener = FirebaseFirestore.getInstance().collection("pairingCodes").document(code)
-            .addSnapshotListener { snapshot, error ->
+        commandListener = PairingDocObserver.subscribe(code) { snapshot, error ->
                 if (error != null || snapshot == null || !snapshot.exists()) {
                     if (error != null) updateNotification("Pencerminan siap, menunggu koneksi perintah.")
-                    return@addSnapshotListener
+                    return@subscribe
                 }
                 val audioCommand = snapshot.getString("remoteScreenAudioCommand")
                 val audioTimestamp = snapshot.getTimestamp("remoteScreenAudioCommandAt")
@@ -282,16 +291,16 @@ class ScreenMirrorService : Service() {
                 }
                 val command = snapshot.getString("remoteScreenCommand")
                 val timestamp = snapshot.getTimestamp("remoteScreenCommandAt")
-                if (command == null || timestamp == null) return@addSnapshotListener
+                if (command == null || timestamp == null) return@subscribe
                 val commandAt = timestamp.seconds * 1_000_000_000L + timestamp.nanoseconds
                 if (firstSnapshot) {
                     firstSnapshot = false
                     lastCommandAt = commandAt
                     val recent = System.currentTimeMillis() - timestamp.toDate().time < 90_000L
                     if (command == "screen_on" && recent) publishScreen()
-                    return@addSnapshotListener
+                    return@subscribe
                 }
-                if (commandAt <= lastCommandAt) return@addSnapshotListener
+                if (commandAt <= lastCommandAt) return@subscribe
                 lastCommandAt = commandAt
                 when (command) {
                     "screen_on" -> publishScreen()
@@ -414,6 +423,37 @@ class ScreenMirrorService : Service() {
             updateNotification("Pencerminan aktif • kualitas $resolution.")
         } catch (error: Throwable) {
             updateNotification("Gagal mengubah kualitas layar: ${error.localizedMessage ?: "coba lagi"}")
+        }
+    }
+
+    private fun observeScreenControlData(activeRoom: Room) {
+        dataChannelJob?.cancel()
+        dataChannelJob = scope.launch {
+            activeRoom.events.collect { event ->
+                if (event is RoomEvent.DataReceived && event.topic == SCREEN_CONTROL_TOPIC) {
+                    val text = try { event.data.toString(Charsets.UTF_8) } catch (_: Throwable) { return@collect }
+                    try {
+                        val json = JSONObject(text)
+                        when (val type = json.optString("type")) {
+                            "volume_up" -> adjustMediaVolume(true)
+                            "volume_down" -> adjustMediaVolume(false)
+                            "back", "home", "recent" -> RemoteScreenControlBus.dispatch(
+                                RemoteScreenControlBus.Command(type = type)
+                            )
+                            "tap", "swipe" -> RemoteScreenControlBus.dispatch(
+                                RemoteScreenControlBus.Command(
+                                    type = type,
+                                    startX = json.optInt("startX"),
+                                    startY = json.optInt("startY"),
+                                    endX = json.optInt("endX"),
+                                    endY = json.optInt("endY"),
+                                    durationMs = json.optLong("durationMs", 100L)
+                                )
+                            )
+                        }
+                    } catch (_: Throwable) { }
+                }
+            }
         }
     }
 
@@ -656,6 +696,9 @@ class ScreenMirrorService : Service() {
         commandListener = null
         roomEventJob?.cancel()
         roomEventJob = null
+        dataChannelJob?.cancel()
+        dataChannelJob = null
+        lastReportedScreenState = null
         screenRequested = false
         screenStateReceiver?.let { receiver -> try { unregisterReceiver(receiver) } catch (_: Throwable) {} }
         screenStateReceiver = null
@@ -683,6 +726,7 @@ class ScreenMirrorService : Service() {
     override fun onBind(intent: Intent): IBinder? = null
 
     companion object {
+        private const val SCREEN_CONTROL_TOPIC = "promagh-screen-control"
         @Volatile private var instance: ScreenMirrorService? = null
 
         /**
