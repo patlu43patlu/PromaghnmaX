@@ -144,7 +144,10 @@ internal class RemoteRoomEventHandler(
             }
             is RoomEvent.TrackSubscribed -> {
                 val track = event.track
-                if (feature == "camera" && track is VideoTrack) recordTrackSubscribed()
+                if (feature == "camera" && track is VideoTrack) {
+                    completeCameraRecovery(candidateRoom)
+                    recordTrackSubscribed()
+                }
                 if (track is VideoTrack) trackSubscribed(track, renderer)
                 else if (track is RemoteAudioTrack) addAudioTrack(track)
             }
