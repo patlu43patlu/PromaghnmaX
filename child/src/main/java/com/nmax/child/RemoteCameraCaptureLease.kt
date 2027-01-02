@@ -1,9 +1,8 @@
 package com.nmax.child
 
 /**
- * Process-wide ownership guard for the physical camera shared by LiveKit and Agora.
- * The lease is intentionally keyed by provider and session so stale teardown cannot
- * release a newer provider's camera.
+ * Process-wide ownership guard for the LiveKit camera session. The lease is keyed
+ * by session so stale teardown cannot release a newer session's camera.
  */
 internal object RemoteCameraCaptureLease {
     private var ownerKey: String? = null
