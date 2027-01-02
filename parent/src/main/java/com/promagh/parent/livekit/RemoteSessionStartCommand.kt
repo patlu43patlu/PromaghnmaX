@@ -1,6 +1,7 @@
 package com.promagh.parent.livekit
 
 import com.google.firebase.firestore.FieldValue
+import com.google.firebase.Timestamp
 
 /**
  * Creates the existing Firestore start payload for the selected remote feature.
@@ -21,7 +22,9 @@ internal object RemoteSessionStartCommand {
             command.putAll(mapOf(
                 "remoteCameraCommand" to "start",
                 "remoteCameraCommandAt" to FieldValue.serverTimestamp(),
-                "remoteCameraSessionId" to RemoteCameraSessionId.newLiveKit()
+                "remoteCameraSessionId" to RemoteCameraSessionId.newLiveKit(),
+                // Shared start time for both Promagh and nmaX session timers.
+                "remoteCameraSessionStartedAt" to Timestamp.now()
             ))
         }
         return command
