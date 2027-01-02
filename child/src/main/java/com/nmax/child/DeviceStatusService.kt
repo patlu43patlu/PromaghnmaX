@@ -216,7 +216,7 @@ class DeviceStatusService : Service() {
                     lastRemoteScreenCommandAt = commandAt
                     val ageMs = System.currentTimeMillis() - timestamp.toDate().time
                     if (command == "screen_on" && ageMs in 0..REMOTE_SCREEN_REQUEST_MAX_AGE_MS) {
-                        showRemoteScreenRequestNotification(timestamp.toDate().time)
+                        showRemoteScreenRequestNotification()
                     }
                     return@addSnapshotListener
                 }
@@ -1323,11 +1323,10 @@ class DeviceStatusService : Service() {
         getSystemService(NotificationManager::class.java).notify(CAMERA_ACTIVATION_NOTIFICATION_ID, notification)
     }
 
-    private fun showRemoteScreenRequestNotification(commandAtMs: Long) {
+    private fun showRemoteScreenRequestNotification() {
         if (ScreenMirrorService.tryReuseActiveSessionForParentRequest()) return
 
         val consentIntent = Intent(this, ProjectionConsentActivity::class.java).apply {
-            putExtra(ProjectionConsentActivity.EXTRA_SESSION_COMMAND_AT_MS, commandAtMs)
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
