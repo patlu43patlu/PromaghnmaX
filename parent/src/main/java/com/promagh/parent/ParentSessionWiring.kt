@@ -669,6 +669,8 @@ internal fun MainActivity.createRemoteScreenControl(): RemoteScreenControl =
     RemoteScreenControl(
         db = db,
         sessionCode = { remoteSessionCode },
+        activeRoom = { remoteRoom },
+        scope = remoteScope,
         touchOverlay = { remoteTouchOverlay },
         frameWidth = remoteFrameWidth,
         frameHeight = remoteFrameHeight,
