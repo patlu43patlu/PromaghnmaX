@@ -601,6 +601,8 @@ internal fun MainActivity.createRemoteSessionCleanupController(): RemoteSessionC
             standaloneAudioRecordButton = null
         },
         releaseRoom = {
+            remoteCameraSessionLimitJob?.cancel()
+            remoteCameraSessionLimitJob = null
             remoteRoom?.disconnect()
             remoteRoom?.release()
             remoteRoom = null
