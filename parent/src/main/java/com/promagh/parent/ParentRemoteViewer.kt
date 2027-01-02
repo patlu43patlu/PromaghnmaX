@@ -190,6 +190,27 @@ internal fun MainActivity.startRemoteCameraSessionLimit(sessionId: String, start
         if (remoteCameraSessionLimitSessionId != sessionId ||
             !remotePageOpen || remoteActiveFeature != "camera") return@launch
         remoteStatusView?.text = "Batas waktu Live Camera 60 menit telah tercapai. Kamera nmaX sedang dihentikan."
+        val sessionCode = remoteSessionCode
+        if (!sessionCode.isNullOrBlank()) {
+            db.collection("pairingCodes").document(sessionCode).update(mapOf(
+                "remoteCameraCommand" to "stop",
+                "remoteCameraCommandAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                "remoteCameraSessionId" to sessionId
+            )).addOnFailureListener {
+                CameraDiagnostics.record(this, "CAMERA_LIMIT_STOP_COMMAND_FAILED", it.localizedMessage ?: "gagal mengirim perintah stop")
+            }
+        }
+        remoteCameraActiveSessionId = null
+        val expiredRoom = remoteRoom
+        if (expiredRoom != null) {
+            remoteVideoTrack?.let { track ->
+                remoteFrameSink?.let { track.removeRenderer(it) }
+                remoteRenderer?.let { track.removeRenderer(it) }
+            }
+            remoteVideoTrack = null
+            remoteFrameSink = null
+            remoteRoomConnectionController.discard(expiredRoom)
+        }
         remoteCameraPageController.showSearchPage(
             "Batas waktu Live Camera 60 menit telah tercapai. Kamera nmaX kembali siaga.",
             failed = true
