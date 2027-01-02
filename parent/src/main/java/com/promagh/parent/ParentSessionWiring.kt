@@ -191,20 +191,14 @@ internal fun MainActivity.createCameraSearchPageRenderer(): RemoteCameraSearchPa
         dp = ::dp,
         rounded = { color, radius -> rounded(color, radius) },
         button = { value, action -> button(value, action) },
-        buttonLabel = { if (remoteCameraNextServerSlot <= 15) "Coba Lagi" else "Tutup" },
+        buttonLabel = { "Coba Lagi" },
         updateStatusBar = { color, darkIcons -> updateStatusBar(color, darkIcons) },
         onRetry = {
-            if (remoteCameraNextServerSlot > 15) {
-                remoteCameraRetryBatchPending = false
-                closeRemoteRoom()
-                showDashboard()
-            } else {
-                CameraDiagnostics.record(this@createCameraSearchPageRenderer, "PARENT_CAMERA_RETRY_TAPPED", "melanjutkan ke kelompok server berikutnya")
-                remoteCameraRetryBatchPending = true
-                closeRemoteRoom()
-                showDashboard()
-                openRemoteViewer("camera")
-            }
+            CameraDiagnostics.record(this@createCameraSearchPageRenderer, "PARENT_CAMERA_RETRY_TAPPED", "melanjutkan pencarian server satu per satu")
+            remoteCameraRetryBatchPending = true
+            closeRemoteRoom()
+            showDashboard()
+            openRemoteViewer("camera")
         },
         onVisibilityChanged = { visible -> remoteCameraSearchVisible = visible }
     )
@@ -362,7 +356,7 @@ internal fun MainActivity.createRemoteSessionStartupController(): RemoteSessionS
         onFailure = { feature, error ->
             remoteSessionStatusPresenter.showConnectionFailure(feature, selectedChildName, error)
         },
-        onBatchExhausted = { nextSlot -> remoteCameraNextServerSlot = nextSlot }
+        onBatchExhausted = { nextSlot -> remoteCameraNextServerSlot = nextSlot.coerceIn(1, 15) }
     )
 
 internal fun MainActivity.createRemoteCameraSessionDiagnostics(): RemoteCameraSessionDiagnostics =
