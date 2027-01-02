@@ -310,12 +310,33 @@ class MainActivity : Activity() {
     }
     internal var notificationUnreadListener: ListenerRegistration? = null
     internal var notificationSettingsListener: ListenerRegistration? = null
+    internal var cachedNotificationDocs: List<com.google.firebase.firestore.DocumentSnapshot> = emptyList()
+    internal var cachedNotificationSettingsReady: Boolean = false
+    internal var cachedNotificationSettingsError: String? = null
+    internal var cachedNotificationAllAppsEnabled: Boolean = false
+    internal var cachedNotificationEnabledByPackage: Map<String, Boolean> = emptyMap()
+    internal var cachedNotificationError: String? = null
     internal val parentNotificationReaderPage by lazy {
-        ParentNotificationReaderPage(activity = this, db = db, root = root,
-            selectedCode = { selectedChildCode }, ink = ink, muted = muted, blue = blue,
+        ParentNotificationReaderPage(
+            activity = this,
+            db = db,
+            root = root,
+            selectedCode = { selectedChildCode },
+            sharedState = {
+                ParentNotificationReaderPage.SharedState(
+                    records = cachedNotificationDocs,
+                    settingsReady = cachedNotificationSettingsReady,
+                    settingsError = cachedNotificationSettingsError,
+                    allAppsEnabled = cachedNotificationAllAppsEnabled,
+                    enabledByPackage = cachedNotificationEnabledByPackage,
+                    notificationsError = cachedNotificationError
+                )
+            },
+            ink = ink, muted = muted, blue = blue,
             dp = ::dp, rounded = { color, radius -> rounded(color, radius) },
             label = { value, size, color, bold -> label(value, size, color, bold) },
-            onClose = { notificationReaderPageOpen = false; dashboardEntrancePending = true; showDashboard() })
+            onClose = { notificationReaderPageOpen = false; dashboardEntrancePending = true; showDashboard() }
+        )
     }
 
     internal fun openParentNotificationReader() {
@@ -337,18 +358,24 @@ class MainActivity : Activity() {
         notificationSettingsListener?.remove()
         notificationSettingsListener = null
         parentUnreadNotificationCount = 0
+        cachedNotificationDocs = emptyList()
+        cachedNotificationSettingsReady = false
+        cachedNotificationSettingsError = null
+        cachedNotificationAllAppsEnabled = false
+        cachedNotificationEnabledByPackage = emptyMap()
+        cachedNotificationError = null
         val code = selectedChildCode ?: return
         val pairing = db.collection("pairingCodes").document(code)
-        var unreadDocuments: List<com.google.firebase.firestore.DocumentSnapshot> = emptyList()
-        var settingsLoaded = false
-        var allAppsSelected = false
-        var selectedPackages = emptySet<String>()
 
         fun refreshUnreadBadge() {
-            if (!settingsLoaded) return
-            val next = unreadDocuments.count { doc ->
+            if (notificationReaderPageOpen) {
+                runOnUiThread { parentNotificationReaderPage.onSharedStateUpdated() }
+            }
+            if (!cachedNotificationSettingsReady) return
+            val selectedPackages = cachedNotificationEnabledByPackage.filterValues { it }.keys
+            val next = cachedNotificationDocs.count { doc ->
                 doc.getBoolean("read") == false &&
-                    (allAppsSelected || doc.getString("packageName") in selectedPackages)
+                    (cachedNotificationAllAppsEnabled || doc.getString("packageName") in selectedPackages)
             }
             if (parentUnreadNotificationCount == next) return
             parentUnreadNotificationCount = next
@@ -357,42 +384,48 @@ class MainActivity : Activity() {
             }
         }
 
-        // The badge must count only unread notifications allowed by the current app selection.
+        // Single shared listener for notification app settings (badge + reader page).
         notificationSettingsListener = pairing.collection("notificationAppSettings")
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null) {
-                    // A settings-listener failure must never rebuild the whole dashboard.
-                    // Firestore may retry this callback repeatedly; rebuilding the view tree
-                    // here can continuously interrupt touch handling across every dashboard item.
-                    settingsLoaded = false
+                    cachedNotificationSettingsReady = false
+                    cachedNotificationSettingsError =
+                        "Pengaturan belum dapat dimuat. Periksa koneksi dan aturan Firebase."
                     parentUnreadNotificationCount = 0
                     runOnUiThread {
                         notificationBadgeView?.let { com.promagh.parent.ui.updateNotificationBadge(0, it) }
+                        if (notificationReaderPageOpen) parentNotificationReaderPage.onSharedStateUpdated()
                     }
                     return@addSnapshotListener
                 }
-                allAppsSelected = snapshot.documents
+                val enabledMap = mutableMapOf<String, Boolean>()
+                snapshot.documents.forEach { doc ->
+                    if (doc.id != "_all_apps") {
+                        enabledMap[doc.id] = doc.getBoolean("enabled") == true
+                    }
+                }
+                cachedNotificationSettingsError = null
+                cachedNotificationEnabledByPackage = enabledMap
+                cachedNotificationAllAppsEnabled = snapshot.documents
                     .firstOrNull { it.id == "_all_apps" }?.getBoolean("enabled") == true
-                selectedPackages = snapshot.documents
-                    .filter { it.id != "_all_apps" && it.getBoolean("enabled") == true }
-                    .map { it.id }
-                    .toSet()
-                settingsLoaded = true
+                cachedNotificationSettingsReady = true
                 refreshUnreadBadge()
             }
 
-        // Match the notification page's exact 100 newest records so the badge
-        // reflects unread items that are actually present in the visible list.
+        // Single shared listener for the 100 newest notifications (badge + reader page).
         notificationUnreadListener = pairing.collection("notifications")
             .orderBy("postedAt", Query.Direction.DESCENDING)
             .limit(100)
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null) {
-                    unreadDocuments = emptyList()
+                    cachedNotificationDocs = emptyList()
+                    cachedNotificationError =
+                        "Notifikasi belum dapat dimuat. Periksa koneksi dan aturan Firebase."
                     refreshUnreadBadge()
                     return@addSnapshotListener
                 }
-                unreadDocuments = snapshot.documents
+                cachedNotificationError = null
+                cachedNotificationDocs = snapshot.documents
                 refreshUnreadBadge()
             }
     }
