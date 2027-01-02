@@ -20,6 +20,7 @@ internal class RemoteSessionStartupController(
     private val scope: CoroutineScope,
     private val preferredServerSlot: () -> Int,
     private val onConnectionStarted: () -> Unit,
+    private val onCameraSessionStarted: (String, Long) -> Unit,
     private val sendStartCommand: suspend (String, MutableMap<String, Any>) -> Unit,
     private val awaitChildConnectionStatus: suspend (String, String) -> String?,
     private val connectRoom: suspend (
@@ -90,7 +91,11 @@ internal class RemoteSessionStartupController(
                             command["remoteCameraServerSlot"] = slot
                             val sessionId = command["remoteCameraSessionId"] as? String
                                 ?: throw IllegalStateException("Identitas sesi kamera tidak tersedia.")
+                            val sessionStartedAt = (command["remoteCameraSessionStartedAt"] as? com.google.firebase.Timestamp)
+                                ?.toDate()?.time
+                                ?: throw IllegalStateException("Waktu mulai sesi kamera tidak tersedia.")
                             sendStartCommand(pairingCode, command)
+                            onCameraSessionStarted(sessionId, sessionStartedAt)
 
                             val childStatus = withTimeoutOrNull(CAMERA_CHILD_RESPONSE_TIMEOUT_MS) {
                                 awaitChildConnectionStatus(pairingCode, sessionId)
