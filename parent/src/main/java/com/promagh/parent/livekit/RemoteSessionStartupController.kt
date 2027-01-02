@@ -46,6 +46,7 @@ internal class RemoteSessionStartupController(
                 if (feature == "camera") onConnectionStarted()
                 var selectedServerSlot = 0
                 var connected: Room? = null
+                var lastCameraAttemptError: Throwable? = null
 
                 if (feature == "camera") {
                     // The 20-second deadline applies only while finding a usable
@@ -95,31 +96,42 @@ internal class RemoteSessionStartupController(
                                 ?.toDate()?.time
                                 ?: throw IllegalStateException("Waktu mulai sesi kamera tidak tersedia.")
                             sendStartCommand(pairingCode, command)
-                            onCameraSessionStarted(sessionId, sessionStartedAt)
 
                             val childStatus = withTimeoutOrNull(CAMERA_CHILD_RESPONSE_TIMEOUT_MS) {
                                 awaitChildConnectionStatus(pairingCode, sessionId)
                             }
-                            when (childStatus) {
-                                "ready" -> connected = candidate
-                                "failed" -> throw IllegalStateException(
-                                    "nmaX gagal bergabung ke Server $slot. Tekan Coba Lagi untuk melanjutkan ke Server $nextSlot."
-                                )
-                                else -> throw IllegalStateException(
-                                    "nmaX tidak memberikan konfirmasi dalam 10 detik. Tekan Coba Lagi untuk melanjutkan ke Server $nextSlot."
-                                )
+                            if (childStatus == "ready") {
+                                connected = candidate
+                                // Start the Parent warning timer only after nmaX confirms
+                                // this exact session is ready. Its shared timestamp still
+                                // preserves the original START time.
+                                onCameraSessionStarted(sessionId, sessionStartedAt)
+                            } else {
+                                lastCameraAttemptError = if (childStatus == "failed") {
+                                    IllegalStateException("nmaX gagal bergabung ke Server $slot.")
+                                } else {
+                                    IllegalStateException("nmaX tidak memberikan konfirmasi dalam 10 detik pada Server $slot.")
+                                }
+                                disconnectRoom(candidate)
                             }
+                        } catch (cancelled: CancellationException) {
+                            disconnectRoom(candidate)
+                            throw cancelled
                         } catch (error: Throwable) {
                             disconnectRoom(candidate)
-                            throw error
+                            lastCameraAttemptError = error
                         }
                     }
                     if (connected == null) {
                         onBatchExhausted(nextSlot)
-                        throw IllegalStateException(
+                        val failureMessage = if (lastCameraAttemptError != null) {
+                            "Server yang ditemukan belum berhasil menghubungkan nmaX. " +
+                                "Tekan Coba Lagi untuk melanjutkan dari Server $nextSlot."
+                        } else {
                             "Pencarian server selama 20 detik belum menemukan server aktif. " +
                                 "Tekan Coba Lagi untuk melanjutkan dari Server $nextSlot."
-                        )
+                        }
+                        throw IllegalStateException(failureMessage, lastCameraAttemptError)
                     }
                 }
 
