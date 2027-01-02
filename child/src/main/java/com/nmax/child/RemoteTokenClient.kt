@@ -31,8 +31,8 @@ internal object RemoteTokenClient {
     ) {
         /**
          * Conservative estimate of current Worker time, independent of the
-         * device wall clock. Adding the full request duration avoids accepting
-         * an expiry merely because the HTTP response was delayed in transit.
+         * device wall clock. A small fixed safety margin covers typical response transit
+         * without introducing device-specific round-trip-time offsets.
          */
         fun estimatedServerNowMs(): Long {
             if (serverTimeMs <= 0L || serverTimeResponseReceivedElapsedRealtimeMs <= 0L) return 0L
