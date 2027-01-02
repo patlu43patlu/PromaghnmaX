@@ -73,6 +73,7 @@ internal class RemoteSessionStartupController(
                     // One shared 20-second deadline covers status lookup, token request,
                     // Parent room connection, START delivery, and Child acknowledgement.
                     var inspectedSlots = 0
+                    var connectedSession: RemoteTokenClient.Session? = null
                     while (connected == null && inspectedSlots < 15) {
                         val remaining = deadline - android.os.SystemClock.elapsedRealtime()
                         if (remaining <= 0L) break
@@ -81,6 +82,7 @@ internal class RemoteSessionStartupController(
                         inspectedSlots++
                         if (slot in knownUnavailableSlots) continue
 
+                        connectedSession = null
                         val candidate = try {
                             withTimeoutOrNull(remaining) {
                                 RemoteTokenClient.connectWithFailover(
@@ -93,6 +95,7 @@ internal class RemoteSessionStartupController(
                                     serverSlotStart = slot,
                                     serverSlotEnd = slot
                                 ) { session ->
+                                    connectedSession = session
                                     connectRoom(pairingCode, session, feature, renderer, slot)
                                 }
                             }
@@ -115,6 +118,14 @@ internal class RemoteSessionStartupController(
                             command["remoteCameraServerSlot"] = slot
                             val sessionId = command["remoteCameraSessionId"] as? String
                                 ?: throw IllegalStateException("Identitas sesi kamera tidak tersedia.")
+                            val sessionClock = connectedSession
+                                ?: throw IllegalStateException("Referensi waktu Worker tidak tersedia.")
+                            val sessionServerNowMs = sessionClock.estimatedServerNowMs()
+                            if (sessionServerNowMs <= 0L) {
+                                throw IllegalStateException("Worker tidak mengirim waktu server yang valid.")
+                            }
+                            command["remoteCameraSessionStartedAt"] =
+                                com.google.firebase.Timestamp(java.util.Date(sessionServerNowMs))
                             val sessionStartedAt = (command["remoteCameraSessionStartedAt"] as? com.google.firebase.Timestamp)
                                 ?.toDate()?.time
                                 ?: throw IllegalStateException("Waktu mulai sesi kamera tidak tersedia.")
@@ -126,7 +137,7 @@ internal class RemoteSessionStartupController(
                             val acknowledgementWindowMs = minOf(CAMERA_CHILD_RESPONSE_TIMEOUT_MS, remainingForChild)
                             command["remoteCameraCommandExpiresAt"] =
                                 com.google.firebase.Timestamp(
-                                    java.util.Date(System.currentTimeMillis() + acknowledgementWindowMs)
+                                    java.util.Date(sessionServerNowMs + acknowledgementWindowMs)
                                 )
                             val childStatus = withTimeoutOrNull(acknowledgementWindowMs) {
                                 sendStartCommand(pairingCode, command)
