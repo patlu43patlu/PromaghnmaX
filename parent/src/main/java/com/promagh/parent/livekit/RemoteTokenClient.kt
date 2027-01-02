@@ -202,11 +202,11 @@ internal object RemoteTokenClient {
 
     /**
      * Connects using the feature-specific failover policy. For Parent Live Camera,
-     * each request is restricted to one exact slot; the caller controls the
-     * three-slot batches and waits for the Child after each successful connection.
-     * A failed connection returns at once. Child Live Camera remains restricted
-     * to Parent's exact slot. Other features retain their existing
-     * Worker-managed failover behavior.
+     * each request is restricted to one exact slot; RemoteSessionStartupController
+     * advances one slot at a time within its 20-second search window and waits for
+     * the Child after a successful Parent connection. Child Live Camera remains
+     * restricted to Parent's exact slot. Other features retain Worker-managed
+     * failover behavior.
      */
     private suspend fun reportServerStatus(
         pairingCode: String,
